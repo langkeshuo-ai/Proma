@@ -51,6 +51,12 @@ import { UserAvatar } from '@/components/chat/UserAvatar'
 import { CopyButton } from '@/components/chat/CopyButton'
 import { Button } from '@/components/ui/button'
 import { Badge } from '@/components/ui/badge'
+import {
+  ContextMenu,
+  ContextMenuTrigger,
+  ContextMenuContent,
+  ContextMenuItem,
+} from '@/components/ui/context-menu'
 import { formatMessageTime } from '@/components/chat/ChatMessageItem'
 import { getModelLogo, resolveModelDisplayName, resolveModelProvider } from '@/lib/model-logo'
 import { userProfileAtom } from '@/atoms/user-profile'
@@ -376,6 +382,8 @@ export interface AssistantTurnRendererProps {
   onRewind?: (assistantMessageUuid: string) => void
   /** 将本轮回复标记为 Todo */
   onCreateTodo?: (text: string) => void
+  /** 右键 assistant 气泡时以本轮正文预填，创建依附主会话的协作子会话 */
+  onCreateSubSession?: (task: string) => void
   /** 错误重试回调（传入本轮开始前应删除的错误 UUID） */
   onRetry?: (errorUuid?: string) => void
   /** 在新会话中重试回调（仅当 turn 含错误消息时使用） */
@@ -392,7 +400,7 @@ export interface AssistantTurnRendererProps {
   sessionModelId?: string
 }
 
-export function AssistantTurnRenderer({ turn, allMessages, basePath, onFork, onRewind, onCreateTodo, onRetry, onRetryInNewSession, onCompact, onRelinkProjectRoot, onRestoreProjectRoot, isStreaming, stoppedByUser, sessionModelId }: AssistantTurnRendererProps): React.ReactElement | null {
+export function AssistantTurnRenderer({ turn, allMessages, basePath, onFork, onRewind, onCreateTodo, onCreateSubSession, onRetry, onRetryInNewSession, onCompact, onRelinkProjectRoot, onRestoreProjectRoot, isStreaming, stoppedByUser, sessionModelId }: AssistantTurnRendererProps): React.ReactElement | null {
   const channels = useAtomValue(channelsAtom)
   // 收集所有 assistant 消息的内容块，保留 parent_tool_use_id 关联
   interface EnrichedBlock {
@@ -475,6 +483,12 @@ export function AssistantTurnRenderer({ turn, allMessages, basePath, onFork, onR
     [turn.turnMessages]
   )
 
+  // 本轮主线 text 块拼接：操作栏 CopyButton 与右键菜单「创建子会话」预填共用同一来源
+  const assistantTextContent = topLevelBlocks
+    .filter((b) => b.type === 'text' && 'text' in b)
+    .map((b) => (b as { text: string }).text)
+    .join('\n\n')
+
   // 如果只有错误消息
   if (enrichedBlocks.length === 0 && hasError && errorContent) {
     return (
@@ -523,7 +537,7 @@ export function AssistantTurnRenderer({ turn, allMessages, basePath, onFork, onR
     return renderTopLevelBlock(block, i)
   }
 
-  return (
+  const messageBody = (
     <Message from="assistant">
       <MessageHeader
         model={turn.model ? resolveModelDisplayName(turn.model, channels) : undefined}
@@ -581,10 +595,7 @@ export function AssistantTurnRenderer({ turn, allMessages, basePath, onFork, onR
       )}
       {/* 操作栏：流式输出完成后显示操作按钮 */}
       {!isStreaming && (() => {
-        const textContent = topLevelBlocks
-          .filter((b) => b.type === 'text' && 'text' in b)
-          .map((b) => (b as { text: string }).text)
-          .join('\n\n')
+        const textContent = assistantTextContent
         // 仅取主线 assistant 消息的 uuid 作为 fork/rewind 截断点。
         // SDK forkSession 内部会过滤掉 sidechain（parent_tool_use_id 非空的子代理消息），
         // 若把子代理 uuid 传过去会触发 "Message <uuid> not found in session" 错误。
@@ -623,6 +634,25 @@ export function AssistantTurnRenderer({ turn, allMessages, basePath, onFork, onR
         )
       })()}
     </Message>
+  )
+
+  // 流式输出中、无回调或无正文预填时不挂右键菜单，保持原样渲染
+  if (isStreaming || !onCreateSubSession || assistantTextContent.length === 0) return messageBody
+
+  return (
+    <ContextMenu>
+      <ContextMenuTrigger asChild>
+        {/* Message 不转发 ref；包一层原生 div 承接 radix Trigger 的 ref */}
+        <div className="w-full">
+          {messageBody}
+        </div>
+      </ContextMenuTrigger>
+      <ContextMenuContent className="w-48 z-[9999]">
+        <ContextMenuItem onClick={() => onCreateSubSession?.(assistantTextContent)}>
+          创建子会话
+        </ContextMenuItem>
+      </ContextMenuContent>
+    </ContextMenu>
   )
 }
 
@@ -1387,6 +1417,8 @@ export interface MessageGroupRendererProps {
   onAgentHistoryQuoteClick?: (quote: QuotedSelection) => void
   /** 将 assistant 回复标记为 Todo */
   onCreateTodo?: (text: string) => void
+  /** 右键 assistant 气泡时以本轮正文预填，创建依附主会话的协作子会话 */
+  onCreateSubSession?: (task: string) => void
   /** 错误重试回调（传入本轮开始前应删除的错误 UUID） */
   onRetry?: (errorUuid?: string) => void
   /** 在新会话中重试回调（仅当 turn 含错误消息时使用） */
@@ -1451,7 +1483,7 @@ export function getGroupId(group: MessageGroup): string {
 
 // getGroupPreview 已迁移至 @proma/session-core（本文件从该包 import 并 re-export）
 
-export const MessageGroupRenderer = React.memo(function MessageGroupRenderer({ group, allMessages, basePath, onFork, onRewind, onAgentHistoryQuoteClick, onCreateTodo, onRetry, onRetryInNewSession, onCompact, onRelinkProjectRoot, onRestoreProjectRoot, historyTurn, isStreaming, stoppedByUser, sessionModelId }: MessageGroupRendererProps): React.ReactElement | null {
+export const MessageGroupRenderer = React.memo(function MessageGroupRenderer({ group, allMessages, basePath, onFork, onRewind, onAgentHistoryQuoteClick, onCreateTodo, onCreateSubSession, onRetry, onRetryInNewSession, onCompact, onRelinkProjectRoot, onRestoreProjectRoot, historyTurn, isStreaming, stoppedByUser, sessionModelId }: MessageGroupRendererProps): React.ReactElement | null {
   const groupId = getGroupId(group)
 
   if (group.type === 'user') {
@@ -1490,6 +1522,7 @@ export const MessageGroupRenderer = React.memo(function MessageGroupRenderer({ g
         onFork={onFork}
         onRewind={onRewind}
         onCreateTodo={onCreateTodo}
+        onCreateSubSession={onCreateSubSession}
         onRetry={onRetry}
         onRetryInNewSession={onRetryInNewSession}
         onCompact={onCompact}
@@ -1508,6 +1541,7 @@ export const MessageGroupRenderer = React.memo(function MessageGroupRenderer({ g
   && previous.onRewind === next.onRewind
   && previous.onAgentHistoryQuoteClick === next.onAgentHistoryQuoteClick
   && previous.onCreateTodo === next.onCreateTodo
+  && previous.onCreateSubSession === next.onCreateSubSession
   && previous.onRetry === next.onRetry
   && previous.onRetryInNewSession === next.onRetryInNewSession
   && previous.onCompact === next.onCompact

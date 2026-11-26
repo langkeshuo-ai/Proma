@@ -14,6 +14,8 @@ import type {
   AgentStreamPayload,
   AgentThinkingLevel,
   AskUserRequest,
+  CreateManualDelegationInput,
+  CreateManualDelegationResult,
   PermissionRequest,
   PromaPermissionMode,
   SDKMessage,
@@ -685,6 +687,8 @@ function startDelegation(
   ctx: CollaborationToolContext,
   parent: AgentSessionMeta | undefined,
   args: DelegateAgentArgs,
+  /** 调用方可显式指定权限模式（手动创建入口），跳过 resolveDelegationPermissionMode 的固定 bypass。 */
+  options: { permissionModeOverride?: PromaPermissionMode } = {},
 ): StartDelegationResult {
   const task = assertNonBlank(args.task, 'task')
   const delegationId = randomUUID()
@@ -692,10 +696,11 @@ function startDelegation(
   const title = normalizeTitle(args.title, `协作：${task}`)
   const goal = truncateText(task, DELEGATION_GOAL_CHAR_LIMIT)
   const parentPermissionMode = getCurrentParentPermissionMode(parent, ctx.permissionMode)
-  const permissionMode = resolveDelegationPermissionMode(
-    parentPermissionMode,
-    args.permissionMode,
-  )
+  const permissionMode = options.permissionModeOverride
+    ?? resolveDelegationPermissionMode(
+      parentPermissionMode,
+      args.permissionMode,
+    )
   const thinkingLevel = assertThinkingLevel(args.thinkingLevel)
   const effectiveModelId = args.modelId !== undefined
     ? assertEnabledModelForChannel({
@@ -787,6 +792,57 @@ function startDelegation(
     effectivePermissionMode: permissionMode,
     effectiveModelId,
     configuredThinkingLevel: childThinkingLevel,
+  }
+}
+
+/**
+ * 手动创建协作子会话（消息右键菜单入口）
+ *
+ * 与工具委派（delegate_agent）共用 assertCanCreateDelegation + startDelegation 的
+ * 校验与启动逻辑；差异点：
+ * - permissionMode 由调用方显式透传（'bypassPermissions' | 'plan'），
+ *   不经过写死 bypass 的 resolveDelegationPermissionMode；
+ * - channelId / modelId 未传时继承父会话 meta；
+ * - task 必填，作为子会话首轮任务立即启动。
+ */
+export function createManualDelegation(input: CreateManualDelegationInput): CreateManualDelegationResult {
+  const parentSessionId = input.parentSessionId?.trim()
+  if (!parentSessionId) {
+    throw new Error('创建协作子会话缺少父会话 ID（parentSessionId）')
+  }
+  const parent = getAgentSessionMeta(parentSessionId)
+  if (!parent) {
+    throw new Error(`父会话不存在或已删除: ${parentSessionId}`)
+  }
+
+  const ctx: CollaborationToolContext = {
+    sessionId: parentSessionId,
+    channelId: input.channelId?.trim() || parent.channelId || '',
+    modelId: input.modelId?.trim() || parent.modelId,
+    workspaceId: parent.workspaceId,
+    permissionMode: input.permissionMode,
+    triggeredBy: 'user',
+  }
+
+  const validatedParent = assertCanCreateDelegation(ctx)
+
+  const started = startDelegation(
+    ctx,
+    validatedParent,
+    {
+      title: input.title,
+      role: input.role,
+      task: input.task,
+      modelId: input.modelId?.trim() || undefined,
+      thinkingLevel: input.thinkingLevel,
+      permissionMode: input.permissionMode,
+    },
+    { permissionModeOverride: input.permissionMode },
+  )
+
+  return {
+    delegationId: started.record.delegationId,
+    childSessionId: started.record.childSessionId,
   }
 }
 

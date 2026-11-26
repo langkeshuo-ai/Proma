@@ -19,6 +19,7 @@ import { useAtom, useAtomValue, useSetAtom, useStore } from 'jotai'
 import { toast } from 'sonner'
 import { CornerDownLeft, Square, Settings, X, Copy, Check, Brain, Sparkles, ListTodo, Paperclip } from 'lucide-react'
 import { AgentMessages, type AgentHistoryQuoteNavigationRequest } from './AgentMessages'
+import { CreateSubSessionDialog } from './CreateSubSessionDialog'
 import { AgentHeader } from './AgentHeader'
 import { AgentMessageQueue } from './AgentMessageQueue'
 import { SkillMentionNamesProvider } from './SkillMentionNamesProvider'
@@ -115,7 +116,9 @@ import {
   agentDiffPanelTabAtom,
   agentSidePanelOpenAtomFamily,
   agentSideTemporaryAgentMapAtom,
+  agentSideDelegationMapAtom,
   getExplorationSidePanelTab,
+  getDelegationSidePanelTab,
 } from '@/atoms/agent-atoms'
 import { settingsOpenAtom } from '@/atoms/settings-tab'
 import { longTextPasteAsAttachmentEnabledAtom } from '@/atoms/ui-preferences'
@@ -495,6 +498,10 @@ export function AgentView({ sessionId, embedded = false }: AgentViewProps): Reac
   const planningGroups = useAtomValue(todoPlanningGroupsAtom)
   const [todoDialogOpen, setTodoDialogOpen] = React.useState(false)
   const [todoDraftTitle, setTodoDraftTitle] = React.useState('')
+  // 手动创建协作子会话：对话框开关 + 预填任务文本 + 目标父会话
+  const [subSessionDialogOpen, setSubSessionDialogOpen] = React.useState(false)
+  const [subSessionDefaultTask, setSubSessionDefaultTask] = React.useState('')
+  const [subSessionParentId, setSubSessionParentId] = React.useState('')
   const [todoSourceText, setTodoSourceText] = React.useState('')
   const [todoGroupId, setTodoGroupId] = React.useState('__none__')
   const [creatingTodo, setCreatingTodo] = React.useState(false)
@@ -609,6 +616,7 @@ export function AgentView({ sessionId, embedded = false }: AgentViewProps): Reac
   const setSidePanelTabMap = useSetAtom(agentDiffPanelTabAtom)
   const setSidePanelOpen = useSetAtom(agentSidePanelOpenAtomFamily(sessionId))
   const setSideTemporaryAgentMap = useSetAtom(agentSideTemporaryAgentMapAtom)
+  const setSideDelegationMap = useSetAtom(agentSideDelegationMapAtom)
   const openSession = useOpenSession()
   const setAttachedDirsMap = useSetAtom(agentAttachedDirectoriesMapAtom)
   const attachedDirsMap = useAtomValue(agentAttachedDirectoriesMapAtom)
@@ -2564,6 +2572,32 @@ export function AgentView({ sessionId, embedded = false }: AgentViewProps): Reac
     }
   }, [sessionId, setAgentSessions, setSidePanelOpen, setSidePanelTabMap, setSideTemporaryAgentMap])
 
+  /** 右键消息「创建子会话」：打开预填对话框（parentSessionId 即当前主会话） */
+  const handleCreateSubSession = React.useCallback((parentSessionId: string, task: string): void => {
+    setSubSessionParentId(parentSessionId)
+    setSubSessionDefaultTask(task)
+    setSubSessionDialogOpen(true)
+  }, [])
+
+  /** 透传给消息链的稳定单参包装（与 onFork 等 useCallback 身份稳定的透传模式一致） */
+  const handleCreateSubSessionForView = React.useCallback((task: string): void => {
+    handleCreateSubSession(sessionId, task)
+  }, [handleCreateSubSession, sessionId])
+
+  /** 对话框创建成功：提示并仿 handleFork 打开右侧委派面板聚焦子会话（会话列表由全局监听器刷新） */
+  const handleSubSessionCreated = React.useCallback((childSessionId: string): void => {
+    toast.success('子会话已创建', {
+      description: '协作子会话已依附当前主会话并行工作，可在右侧面板查看进展。',
+    })
+    setSideDelegationMap((previous) => {
+      const next = new Map(previous)
+      next.set(sessionId, childSessionId)
+      return next
+    })
+    setSidePanelOpen(true)
+    setSidePanelTabMap((prev) => new Map(prev).set(sessionId, getDelegationSidePanelTab()))
+  }, [sessionId, setSideDelegationMap, setSidePanelOpen, setSidePanelTabMap])
+
   /** 快照回退：同一会话内回退到指定消息点，恢复文件 + 截断对话 */
   const [rewindTargetUuid, setRewindTargetUuid] = React.useState<string | null>(null)
 
@@ -3001,6 +3035,7 @@ export function AgentView({ sessionId, embedded = false }: AgentViewProps): Reac
           onFork={embedded || isLegacyTranscript ? undefined : handleFork}
           onRewind={isLegacyTranscript ? undefined : handleRewindRequest}
           onCreateTodo={handleOpenReplyTodoDialog}
+          onCreateSubSession={embedded || isLegacyTranscript || sessionMeta?.sourceDelegationId ? undefined : handleCreateSubSessionForView}
           onCompact={handleCompact}
           onAddHistoryQuote={handleAddHistoryQuote}
           explorationEnabled={!embedded}
@@ -3157,6 +3192,15 @@ export function AgentView({ sessionId, embedded = false }: AgentViewProps): Reac
         )}
         </div>
       </div>
+
+    {/* 手动创建协作子会话对话框（组件由并行子会话按契约提供） */}
+    <CreateSubSessionDialog
+      open={subSessionDialogOpen}
+      onOpenChange={setSubSessionDialogOpen}
+      parentSessionId={subSessionParentId || sessionId}
+      defaultTask={subSessionDefaultTask}
+      onCreated={handleSubSessionCreated}
+    />
 
     <Dialog open={todoDialogOpen} onOpenChange={setTodoDialogOpen}>
       <DialogContent className="max-w-lg">

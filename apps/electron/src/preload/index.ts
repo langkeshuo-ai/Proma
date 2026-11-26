@@ -40,6 +40,8 @@ import type {
   SessionMessageSearchResponse,
   AgentSessionMeta,
   AgentActiveSessionSnapshot,
+  CreateManualDelegationInput,
+  CreateManualDelegationResult,
   SetAgentSessionActiveWorktreeInput,
   SDKMessage,
   AgentSendInput,
@@ -583,6 +585,13 @@ export interface ElectronAPI {
 
   /** 创建 Agent 会话；草稿会话在首条消息发送前不会出现在侧栏。 */
   createAgentSession: (title?: string, channelId?: string, workspaceId?: string, modelId?: string, isDraft?: boolean) => Promise<AgentSessionMeta>
+
+  /**
+   * 在指定父会话下手动创建协作子会话（消息右键菜单入口）
+   * @param input 父会话 ID 与首轮任务说明等；permissionMode 支持 'bypassPermissions' | 'plan'
+   * @returns 新建委派的 delegationId 与子会话 childSessionId
+   */
+  createDelegationSession: (input: CreateManualDelegationInput) => Promise<CreateManualDelegationResult>
 
   /** 获取当前主进程仍在执行的 Agent 会话，供 renderer 重载后恢复运行态 */
   listActiveAgentSessionSnapshots: () => Promise<AgentActiveSessionSnapshot[]>
@@ -1891,6 +1900,10 @@ const electronAPI: ElectronAPI = {
 
   createAgentSession: (title?: string, channelId?: string, workspaceId?: string, modelId?: string, isDraft?: boolean) => {
     return ipcRenderer.invoke(AGENT_IPC_CHANNELS.CREATE_SESSION, title, channelId, workspaceId, modelId, isDraft)
+  },
+
+  createDelegationSession: (input: CreateManualDelegationInput): Promise<CreateManualDelegationResult> => {
+    return ipcRenderer.invoke(AGENT_IPC_CHANNELS.CREATE_DELEGATION, input)
   },
 
   listActiveAgentSessionSnapshots: () => {

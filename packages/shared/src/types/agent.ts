@@ -833,6 +833,34 @@ export type AgentDelegationRole = 'explore' | 'research' | 'implement' | 'review
 /** Agent 委派子会话的运行状态（interrupted：应用退出时仍在运行，重启后无法续跑） */
 export type AgentDelegationStatus = 'running' | 'completed' | 'failed' | 'cancelled' | 'interrupted'
 
+/** 手动创建协作子会话的输入（渲染层经 IPC 调用，与 delegate_agent 工具语义对齐） */
+export interface CreateManualDelegationInput {
+  /** 父 Agent 会话 ID；子会话将依附该会话 */
+  parentSessionId: string
+  /** 子会话首轮任务说明（必填，作为子会话的首条 user 消息） */
+  task: string
+  /** 子会话标题；未传时由任务说明生成 */
+  title?: string
+  /** 渠道 ID；未传时继承父会话渠道 */
+  channelId?: string
+  /** 目标模型 ID；未传时继承父会话模型 */
+  modelId?: string
+  /** 子会话思考强度；未传时保持新会话默认值 */
+  thinkingLevel?: AgentThinkingLevel
+  /** 权限模式；支持 'bypassPermissions' | 'plan'，未传时按手动委派默认处理 */
+  permissionMode?: PromaPermissionMode
+  /** 子任务角色；未传时为 'custom' */
+  role?: AgentDelegationRole
+}
+
+/** 手动创建协作子会话的返回值 */
+export interface CreateManualDelegationResult {
+  /** 新建委派的 ID（与子会话 sourceDelegationId 一致） */
+  delegationId: string
+  /** 新建子会话的 ID */
+  childSessionId: string
+}
+
 /**
  * Agent 持久化消息
  *
@@ -1808,6 +1836,8 @@ export const AGENT_IPC_CHANNELS = {
   COUNT_ARCHIVED_SESSIONS: 'agent:count-archived-sessions',
   /** 创建会话 */
   CREATE_SESSION: 'agent:create-session',
+  /** 在父会话下手动创建协作子会话（消息右键菜单入口） */
+  CREATE_DELEGATION: 'agent:create-delegation',
   /** 获取当前主进程仍在执行的 Agent 会话快照 */
   ACTIVE_SESSIONS_SNAPSHOT: 'agent:active-sessions-snapshot',
   /** 获取指定会话中仍由主进程持有的 deferred queue 快照。 */

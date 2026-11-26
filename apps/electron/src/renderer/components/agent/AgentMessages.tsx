@@ -232,6 +232,8 @@ interface AgentMessagesProps {
   onFork?: (upToMessageUuid: string) => void
   onRewind?: (assistantMessageUuid: string) => void
   onCreateTodo?: (text: string) => void
+  /** 右键 assistant 气泡时以本轮正文预填，创建依附主会话的协作子会话 */
+  onCreateSubSession?: (task: string) => void
   onCompact?: () => void
   /** 将单条 Agent 历史选区写为当前 RichTextInput 的内联 mention。 */
   onAddHistoryQuote?: (quote: QuotedSelection) => boolean
@@ -609,6 +611,7 @@ interface AgentTranscriptHistoryProps {
   onRewind?: (assistantMessageUuid: string) => void
   onAgentHistoryQuoteClick?: (quote: QuotedSelection) => void
   onCreateTodo?: (text: string) => void
+  onCreateSubSession?: (task: string) => void
   onRetry?: () => void
   onRetryInNewSession?: () => void
   onRelinkProjectRoot?: () => void
@@ -654,6 +657,7 @@ function areTranscriptRowsEqual(
     || previous.onRewind !== next.onRewind
     || previous.onAgentHistoryQuoteClick !== next.onAgentHistoryQuoteClick
     || previous.onCreateTodo !== next.onCreateTodo
+    || previous.onCreateSubSession !== next.onCreateSubSession
     || previous.onRetry !== next.onRetry
     || previous.onRetryInNewSession !== next.onRetryInNewSession
     || previous.onRelinkProjectRoot !== next.onRelinkProjectRoot
@@ -679,6 +683,7 @@ const AgentTranscriptRows = React.memo(function AgentTranscriptRows({
   onRewind,
   onAgentHistoryQuoteClick,
   onCreateTodo,
+  onCreateSubSession,
   onRetry,
   onRetryInNewSession,
   onRelinkProjectRoot,
@@ -713,6 +718,7 @@ const AgentTranscriptRows = React.memo(function AgentTranscriptRows({
               onRewind={shouldDisableActions ? undefined : onRewind}
               onAgentHistoryQuoteClick={onAgentHistoryQuoteClick}
               onCreateTodo={shouldDisableActions ? undefined : onCreateTodo}
+              onCreateSubSession={shouldDisableActions ? undefined : onCreateSubSession}
               onRetry={shouldDisableActions ? undefined : onRetry}
               onRetryInNewSession={shouldDisableActions ? undefined : onRetryInNewSession}
               onRelinkProjectRoot={shouldDisableActions ? undefined : onRelinkProjectRoot}
@@ -748,6 +754,7 @@ const AgentTranscriptHistory = React.forwardRef<AgentTranscriptHistoryHandle, Ag
   onRewind,
   onAgentHistoryQuoteClick,
   onCreateTodo,
+  onCreateSubSession,
   onRetry,
   onRetryInNewSession,
   onRelinkProjectRoot,
@@ -837,6 +844,7 @@ const AgentTranscriptHistory = React.forwardRef<AgentTranscriptHistoryHandle, Ag
         onRewind={onRewind}
         onAgentHistoryQuoteClick={onAgentHistoryQuoteClick}
         onCreateTodo={onCreateTodo}
+        onCreateSubSession={onCreateSubSession}
         onRetry={onRetry}
         onRetryInNewSession={onRetryInNewSession}
         onRelinkProjectRoot={onRelinkProjectRoot}
@@ -858,6 +866,7 @@ const AgentTranscriptHistory = React.forwardRef<AgentTranscriptHistoryHandle, Ag
           onRewind={onRewind}
           onAgentHistoryQuoteClick={onAgentHistoryQuoteClick}
           onCreateTodo={onCreateTodo}
+          onCreateSubSession={onCreateSubSession}
           onRetry={onRetry}
           onRetryInNewSession={onRetryInNewSession}
           onRelinkProjectRoot={onRelinkProjectRoot}
@@ -884,6 +893,7 @@ export const AgentMessages = React.memo(function AgentMessages({
   onFork,
   onRewind,
   onCreateTodo,
+  onCreateSubSession,
   onCompact,
   onAddHistoryQuote,
   explorationEnabled = true,
@@ -1217,6 +1227,7 @@ export const AgentMessages = React.memo(function AgentMessages({
                 onRewind={onRewind}
                 onAgentHistoryQuoteClick={onAgentHistoryQuoteClick}
                 onCreateTodo={onCreateTodo}
+                onCreateSubSession={onCreateSubSession}
                 onRetry={onRetry}
                 onRetryInNewSession={onRetryInNewSession}
                 onRelinkProjectRoot={onRelinkProjectRoot}

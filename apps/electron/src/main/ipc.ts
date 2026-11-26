@@ -36,6 +36,8 @@ import type {
   ChannelUpdateInput,
   ChannelTestResult,
   ChannelDirectTestInput,
+  CreateManualDelegationInput,
+  CreateManualDelegationResult,
   FetchModelsInput,
   FetchModelsResult,
   ConversationMeta,
@@ -2543,6 +2545,33 @@ export function registerIpcHandlers(): void {
       })
       return session
     }
+  )
+
+  // 手动创建协作子会话（消息右键菜单入口）。复用 collaboration 工具的校验与启动逻辑。
+  ipcMain.handle(
+    AGENT_IPC_CHANNELS.CREATE_DELEGATION,
+    async (_, input: CreateManualDelegationInput): Promise<CreateManualDelegationResult> => {
+      if (!input || typeof input !== 'object') {
+        throw new Error('创建协作子会话的输入参数非法')
+      }
+      if (typeof input.parentSessionId !== 'string' || !input.parentSessionId.trim()) {
+        throw new Error('创建协作子会话缺少父会话 ID（parentSessionId）')
+      }
+      if (typeof input.task !== 'string' || !input.task.trim()) {
+        throw new Error('创建协作子会话缺少任务说明（task），请填写要交给子会话处理的任务')
+      }
+      if (input.permissionMode !== undefined && !isPromaPermissionMode(input.permissionMode)) {
+        throw new Error(`无效的权限模式: ${String(input.permissionMode)}，仅支持 bypassPermissions 或 plan`)
+      }
+      try {
+        const { createManualDelegation } = await import('./lib/agent-collaboration-tools')
+        return createManualDelegation(input)
+      } catch (error) {
+        // assertCanCreateDelegation 的四类拒绝（无项目 / 无渠道 / 超并发上限 / 本身是子会话）
+        // 均抛出带可读文案的 Error，这里统一转成字符串 message 抛回渲染层。
+        throw new Error(error instanceof Error ? error.message : '创建协作子会话失败')
+      }
+    },
   )
 
   // 受管浏览器：renderer 只能投影状态和更新 slot 布局，不能取得 WebContents/CDP。
