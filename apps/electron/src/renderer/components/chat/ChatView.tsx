@@ -16,10 +16,12 @@
 import * as React from 'react'
 import { useAtomValue, useSetAtom, useStore } from 'jotai'
 import { AlertCircle, X } from 'lucide-react'
+import { toast } from 'sonner'
 import { ChatHeader } from './ChatHeader'
 import { ChatMessages } from './ChatMessages'
 import { ChatInput } from './ChatInput'
 import { AgentRecommendBanner } from './AgentRecommendBanner'
+import { CreateSubSessionDialog } from '@/components/agent/CreateSubSessionDialog'
 import { PromptEditorSidebar } from './PromptEditorSidebar'
 import type { InlineEditSubmitPayload } from './ChatMessageItem'
 import {
@@ -46,6 +48,7 @@ import {
   useConversationPromptId,
 } from '@/hooks/useConversationSettings'
 import { registerPendingTitle } from '@/hooks/useGlobalChatListeners'
+import { useOpenSession } from '@/hooks/useOpenSession'
 import { draftSessionIdsAtom } from '@/atoms/draft-session-atoms'
 import { cn } from '@/lib/utils'
 import { buildQuotedSelectionBlock } from '@/lib/quoted-selection'
@@ -155,6 +158,24 @@ function ChatViewInner({ conversationId }: ChatViewProps): React.ReactElement {
   // ===== 从 Map 派生当前对话状态 =====
   const conversation = conversations.find((c) => c.id === conversationId) ?? null
   const streamState = streamingStates.get(conversationId)
+
+  // 手动创建协作子会话：右键 assistant 气泡 → 预填对话框（复用 agent 视图组件，parentSessionId 即当前 Chat 会话）
+  const openSession = useOpenSession()
+  const [subSessionDialogOpen, setSubSessionDialogOpen] = React.useState(false)
+  const [subSessionDefaultTask, setSubSessionDefaultTask] = React.useState('')
+
+  const handleOpenCreateSubSession = React.useCallback((task: string): void => {
+    setSubSessionDefaultTask(task)
+    setSubSessionDialogOpen(true)
+  }, [])
+
+  /** 创建成功：提示并打开子会话 Tab 直接查看（标题未生成前用兜底文案，落盘后会被标题事件覆盖） */
+  const handleSubSessionCreated = React.useCallback((childSessionId: string): void => {
+    toast.success('子会话已创建', {
+      description: '协作子会话已创建并依附当前会话，已为你打开子会话 Tab。',
+    })
+    openSession('agent', childSessionId, '协作子会话')
+  }, [openSession])
   const isStreaming = streamState?.streaming ?? false
   const streamingContent = streamState?.content ?? ''
   const streamingReasoning = streamState?.reasoning ?? ''
@@ -702,6 +723,7 @@ function ChatViewInner({ conversationId }: ChatViewProps): React.ReactElement {
             onLoadMore={handleLoadMore}
             onLoadMessagesAround={handleLoadMessagesAround}
             onImageEditComplete={handleImageEditComplete}
+            onCreateSubSession={handleOpenCreateSubSession}
           />
 
           {/* 错误提示 */}
@@ -753,6 +775,15 @@ function ChatViewInner({ conversationId }: ChatViewProps): React.ReactElement {
           <PromptEditorSidebar />
         </div>
       </div>
+
+      {/* 手动创建协作子会话对话框（parentSessionId = 当前 Chat 会话 ID） */}
+      <CreateSubSessionDialog
+        open={subSessionDialogOpen}
+        onOpenChange={setSubSessionDialogOpen}
+        parentSessionId={conversationId}
+        defaultTask={subSessionDefaultTask}
+        onCreated={handleSubSessionCreated}
+      />
     </div>
   )
 }

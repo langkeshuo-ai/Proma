@@ -184,6 +184,8 @@ interface ChatMessagesProps {
   onLoadMessagesAround?: (messageId: string) => Promise<boolean>
   /** 图片编辑完成回调 */
   onImageEditComplete?: (editedDataUrl: string) => void
+  /** 右键 assistant 气泡创建协作子会话（透传消息组件） */
+  onCreateSubSession?: (task: string) => void
 }
 
 /** 空状态引导 — 使用 WelcomeEmptyState */
@@ -213,6 +215,7 @@ export function ChatMessages({
   onLoadMore,
   onLoadMessagesAround,
   onImageEditComplete,
+  onCreateSubSession,
 }: ChatMessagesProps): React.ReactElement {
   const userProfile = useAtomValue(userProfileAtom)
   const channels = useAtomValue(channelsAtom)
@@ -391,6 +394,7 @@ export function ChatMessages({
         onCancelInlineEdit={onCancelInlineEdit}
         inlineEditingMessageId={inlineEditingMessageId}
         loadingMore={loadingMore}
+        onCreateSubSession={onCreateSubSession}
       />
     )
   }
@@ -429,6 +433,7 @@ export function ChatMessages({
                     onCancelInlineEdit={onCancelInlineEdit}
                     isInlineEditing={msg.id === inlineEditingMessageId}
                     onImageEditComplete={onImageEditComplete}
+                    onCreateSubSession={onCreateSubSession}
                   />
                 </div>
                 {/* 分隔线 */}

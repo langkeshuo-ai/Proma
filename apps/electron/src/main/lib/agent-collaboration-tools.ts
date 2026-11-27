@@ -27,6 +27,7 @@ import {
   listAgentSessions,
   updateAgentSessionMeta,
 } from './agent-session-manager'
+import { listConversations } from './conversation-manager'
 import {
   runRegisteredHeadlessAgent,
   stopRegisteredAgent,
@@ -297,6 +298,8 @@ function createDelegationCompletion(): Pick<DelegationRecord, 'completion' | 're
 function assertCanCreateDelegation(
   ctx: CollaborationToolContext,
   requestedCount = 1,
+  /** Chat 会话父没有项目绑定概念，手动创建入口传入 false 跳过 workspaceId 校验。 */
+  options: { requireWorkspaceId?: boolean } = {},
 ): AgentSessionMeta | undefined {
   const parent = getAgentSessionMeta(ctx.sessionId)
   const delegationDepth = parent?.delegationDepth ?? 0
@@ -313,7 +316,7 @@ function assertCanCreateDelegation(
   if (!ctx.channelId) {
     throw new Error('创建协作子会话需要可用的 channelId')
   }
-  if (!ctx.workspaceId) {
+  if (options.requireWorkspaceId !== false && !ctx.workspaceId) {
     throw new Error('创建协作子会话需要绑定项目')
   }
 
@@ -810,24 +813,69 @@ export function createManualDelegation(input: CreateManualDelegationInput): Crea
   if (!parentSessionId) {
     throw new Error('创建协作子会话缺少父会话 ID（parentSessionId）')
   }
-  const parent = getAgentSessionMeta(parentSessionId)
-  if (!parent) {
-    throw new Error(`父会话不存在或已删除: ${parentSessionId}`)
+
+  // ===== 父会话类型 ①：Agent 会话（现状不变）=====
+  const agentParent = getAgentSessionMeta(parentSessionId)
+  if (agentParent) {
+    const ctx: CollaborationToolContext = {
+      sessionId: parentSessionId,
+      channelId: input.channelId?.trim() || agentParent.channelId || '',
+      modelId: input.modelId?.trim() || agentParent.modelId,
+      workspaceId: agentParent.workspaceId,
+      permissionMode: input.permissionMode,
+      triggeredBy: 'user',
+    }
+    const validatedParent = assertCanCreateDelegation(ctx)
+    const started = startDelegation(
+      ctx,
+      validatedParent,
+      {
+        title: input.title,
+        role: input.role,
+        task: input.task,
+        modelId: input.modelId?.trim() || undefined,
+        thinkingLevel: input.thinkingLevel,
+        permissionMode: input.permissionMode,
+      },
+      { permissionModeOverride: input.permissionMode },
+    )
+    return {
+      delegationId: started.record.delegationId,
+      childSessionId: started.record.childSessionId,
+    }
   }
 
-  const ctx: CollaborationToolContext = {
+  // ===== 父会话类型 ②：Chat 会话 =====
+  // Agent 会话未命中时回查 conversations 存储（listConversations 即当前索引全集，
+  // deleteConversation 会把条目从索引移除，因此命中即代表存在且未删除）。
+  const chatParent = listConversations().find((conversation) => conversation.id === parentSessionId)
+  if (!chatParent) {
+    throw new Error(`Agent/Chat 父会话均不存在或已删除: ${parentSessionId}`)
+  }
+
+  // Chat 父会话的语义说明：
+  // - Chat 会话没有 Agent 运行时，永远不会调用 collaboration 工具，因此以 Chat
+  //   会话为父的子会话不走 wait_for_delegations / continue_delegation 收敛；
+  //   子会话结果只能由用户直接打开子会话查看。委派记录仅存在于主进程内存
+  //   （delegations Map），不会通过协作工具回传给 Chat 父会话。
+  // - Chat 会话 ID 不在 Agent 会话集合内，子会话 meta.parentSessionId 指向的
+  //   父在渲染层 buildAgentSessionTrees 的 Agent 会话列表中不存在，子会话按
+  //   孤儿保留逻辑作为独立条目展示，不会挂到任何会话树下。
+  // - Chat 会话没有项目绑定（ConversationMeta 无 workspaceId），跳过
+  //   「需要绑定项目」校验；channelId/modelId 缺省继承 Chat 会话配置。
+  const chatCtx: CollaborationToolContext = {
     sessionId: parentSessionId,
-    channelId: input.channelId?.trim() || parent.channelId || '',
-    modelId: input.modelId?.trim() || parent.modelId,
-    workspaceId: parent.workspaceId,
+    channelId: input.channelId?.trim() || chatParent.channelId || '',
+    modelId: input.modelId?.trim() || chatParent.modelId,
+    workspaceId: undefined,
     permissionMode: input.permissionMode,
     triggeredBy: 'user',
   }
 
-  const validatedParent = assertCanCreateDelegation(ctx)
+  const validatedParent = assertCanCreateDelegation(chatCtx, 1, { requireWorkspaceId: false })
 
   const started = startDelegation(
-    ctx,
+    chatCtx,
     validatedParent,
     {
       title: input.title,

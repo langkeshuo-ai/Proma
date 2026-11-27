@@ -954,9 +954,11 @@ function ScheduledRunBadge(): React.ReactElement {
   )
 }
 
-function UserInputMessage({ message, onAgentHistoryQuoteClick }: {
+function UserInputMessage({ message, onAgentHistoryQuoteClick, onCreateSubSession }: {
   message: SDKUserMessage
   onAgentHistoryQuoteClick?: (quote: QuotedSelection) => void
+  /** 右键用户气泡时以消息正文预填，创建依附主会话的协作子会话 */
+  onCreateSubSession?: (task: string) => void
 }): React.ReactElement {
   const userProfile = useAtomValue(userProfileAtom)
   const rawText = extractUserText(message) ?? ''
@@ -970,6 +972,9 @@ function UserInputMessage({ message, onAgentHistoryQuoteClick }: {
   const setSessionPendingFiles = useSetAtom(agentSessionPendingFilesAtom)
   const nonImageFiles = attachedFiles.filter((f) => !isImageFile(f.filename))
   const meta = extractMeta(message as unknown as SDKMessage)
+
+  // 右键菜单「创建子会话」预填：消息正文（剥离定时运行标记）
+  const subSessionTaskPrefill = stripScheduledRunMarker(rawText).trim()
 
   const handleImageEditComplete = React.useCallback((editedDataUrl: string): void => {
     const base64 = editedDataUrl.split(',')[1]
@@ -1023,7 +1028,7 @@ function UserInputMessage({ message, onAgentHistoryQuoteClick }: {
     [imageFiles, loadedSrcs, handleImageEditComplete]
   )
 
-  return (
+  const bubble = (
     <Message from="user">
       <div className="flex items-start gap-2.5 mb-2.5">
         <UserAvatar avatar={userProfile.avatar} size={35} />
@@ -1096,6 +1101,25 @@ function UserInputMessage({ message, onAgentHistoryQuoteClick }: {
         </MessageActions>
       )}
     </Message>
+  )
+
+  // 无回调或无正文预填时不挂右键菜单，保持原样渲染
+  if (!onCreateSubSession || subSessionTaskPrefill.length === 0) return bubble
+
+  return (
+    <ContextMenu>
+      <ContextMenuTrigger asChild>
+        {/* Message 不转发 ref；包一层原生 div 承接 radix Trigger 的 ref */}
+        <div className="w-full">
+          {bubble}
+        </div>
+      </ContextMenuTrigger>
+      <ContextMenuContent className="w-48 z-[9999]">
+        <ContextMenuItem onClick={() => onCreateSubSession?.(subSessionTaskPrefill)}>
+          创建子会话
+        </ContextMenuItem>
+      </ContextMenuContent>
+    </ContextMenu>
   )
 }
 
@@ -1489,7 +1513,7 @@ export const MessageGroupRenderer = React.memo(function MessageGroupRenderer({ g
   if (group.type === 'user') {
     return (
       <div data-message-id={groupId} data-message-role="user" data-message-turn={historyTurn}>
-        <UserInputMessage message={group.message} onAgentHistoryQuoteClick={onAgentHistoryQuoteClick} />
+        <UserInputMessage message={group.message} onAgentHistoryQuoteClick={onAgentHistoryQuoteClick} onCreateSubSession={onCreateSubSession} />
       </div>
     )
   }

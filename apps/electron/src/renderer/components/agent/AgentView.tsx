@@ -3126,6 +3126,7 @@ export function AgentView({ sessionId, embedded = false }: AgentViewProps): Reac
               onRecall={handleRecallQueuedMessage}
               onRemove={handleRemoveQueuedMessage}
               onMove={handleMoveQueuedMessage}
+              onCreateSubSession={embedded || isLegacyTranscript || sessionMeta?.sourceDelegationId ? undefined : handleCreateSubSessionForView}
             />
 
             {/* Agent 建议提示 */}
