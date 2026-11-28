@@ -216,6 +216,11 @@ export function getProxySettingsPath(): string {
   return join(getConfigDir(), 'proxy-settings.json')
 }
 
+/** 获取侧边聊天到 Agent 桥接任务索引路径。 */
+export function getAgentBridgeTasksPath(): string {
+  return join(getConfigDir(), 'agent-bridge-tasks.json')
+}
+
 /**
  * 获取系统提示词配置文件路径
  *

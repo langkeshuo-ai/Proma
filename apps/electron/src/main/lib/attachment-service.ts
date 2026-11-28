@@ -345,31 +345,11 @@ export async function openFileDialog(): Promise<FileDialogResult> {
  */
 export async function openFileOrFolderDialog(): Promise<FileOrFolderDialogResult> {
   const parentWindow = BrowserWindow.getFocusedWindow()
-  let dialogOptions: Electron.OpenDialogOptions
-
-  if (process.platform === 'win32' || process.platform === 'linux') {
-    const choiceOptions: Electron.MessageBoxOptions = {
-      type: 'question',
-      title: '附加文件或文件夹',
-      message: '请选择要附加的内容类型',
-      buttons: ['文件', '文件夹', '取消'],
-      defaultId: 0,
-      cancelId: 2,
-      noLink: true,
-    }
-    const choice = parentWindow
-      ? await dialog.showMessageBox(parentWindow, choiceOptions)
-      : await dialog.showMessageBox(choiceOptions)
-    if (choice.response === 2) return { files: [], directories: [] }
-
-    dialogOptions = choice.response === 0
-      ? { properties: ['openFile', 'multiSelections'], filters: FILE_FILTERS, title: '附加文件' }
-      : { properties: ['openDirectory', 'multiSelections'], title: '附加文件夹' }
-  } else {
-    dialogOptions = {
-      properties: ['openFile', 'openDirectory', 'multiSelections'],
-      title: '附加文件或文件夹',
-    }
+  const dialogOptions: Electron.OpenDialogOptions = {
+    // 让系统资源管理器直接决定用户选中的对象类型，避免先弹一次“文件/文件夹”选择框。
+    properties: ['openFile', 'openDirectory', 'multiSelections'],
+    filters: FILE_FILTERS,
+    title: '附加文件或文件夹',
   }
 
   const result = parentWindow

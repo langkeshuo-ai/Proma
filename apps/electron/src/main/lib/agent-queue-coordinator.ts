@@ -123,7 +123,18 @@ export class AgentQueueCoordinator {
       this.dispatching.delete(sessionId)
       return
     }
-    const runGeneration = this.options.reserveRunGeneration(sessionId)
+    let runGeneration: number
+    try {
+      runGeneration = this.options.reserveRunGeneration(sessionId)
+    } catch (error) {
+      // 运行身份分配失败与 sendStarted 失败同构：必须回放消息并清理 dispatching，
+      // 否则消息既丢失也无法在下一次 onTargetAvailable / onRunComplete 后重试。
+      console.error('[Agent 队列] reserveRunGeneration 失败，消息已回放队列:', error)
+      queue?.unshift(entry)
+      if (queue) this.queues.set(sessionId, queue)
+      this.dispatching.delete(sessionId)
+      return
+    }
     const startedAt = Date.now()
     try {
       this.options.sendStarted(webContents, {

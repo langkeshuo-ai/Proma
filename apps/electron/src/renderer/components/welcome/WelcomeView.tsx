@@ -3,7 +3,7 @@
  *
  * 当没有打开任何标签页时：
  * 1. 优先复用现有会话（打开最近的一个）
- * 2. 没有现有会话时，创建一个 draft 会话（不在侧边栏显示）
+ * 2. 没有现有会话时，进入一个纯渲染任务草稿（发送前不创建后端会话）
  *
  * 这样用户直接看到完整的 ChatView/AgentView（含全功能输入框），
  * 发送第一条消息后 draft 标记自动移除，会话出现在侧边栏。
@@ -15,7 +15,7 @@ import { Loader2 } from 'lucide-react'
 import { appModeAtom } from '@/atoms/app-mode'
 import { currentAgentWorkspaceIdAtom, agentSettingsReadyAtom } from '@/atoms/agent-atoms'
 import { tabsAtom, activeTabIdAtom, openTab } from '@/atoms/tab-atoms'
-import { draftSessionIdsAtom } from '@/atoms/draft-session-atoms'
+import { createNewAgentTaskDraftId, draftSessionIdsAtom, newAgentTaskDraftAtom } from '@/atoms/draft-session-atoms'
 import { useCreateSession } from '@/hooks/useCreateSession'
 
 export function WelcomeView(): React.ReactElement {
@@ -25,7 +25,8 @@ export function WelcomeView(): React.ReactElement {
   const draftSessionIds = useAtomValue(draftSessionIdsAtom)
   const [tabs, setTabs] = useAtom(tabsAtom)
   const setActiveTabId = useSetAtom(activeTabIdAtom)
-  const { createChat, createAgent } = useCreateSession()
+  const setNewAgentTaskDraft = useSetAtom(newAgentTaskDraftAtom)
+  const { createChat } = useCreateSession()
   const initRef = React.useRef<string | null>(null)
 
   // 将高频变化的值收集到 ref 中，避免污染 useEffect 依赖数组（否则 tabs/draftSessionIds
@@ -36,8 +37,8 @@ export function WelcomeView(): React.ReactElement {
     currentWorkspaceId,
     setTabs,
     setActiveTabId,
+    setNewAgentTaskDraft,
     createChat,
-    createAgent,
   })
   latestRef.current = {
     tabs,
@@ -45,8 +46,8 @@ export function WelcomeView(): React.ReactElement {
     currentWorkspaceId,
     setTabs,
     setActiveTabId,
+    setNewAgentTaskDraft,
     createChat,
-    createAgent,
   }
 
   React.useEffect(() => {
@@ -113,7 +114,7 @@ export function WelcomeView(): React.ReactElement {
           currentWorkspaceId: currentWs,
           setTabs: currentSetTabs,
           setActiveTabId: currentSetActiveTabId,
-          createAgent: currentCreateAgent,
+          setNewAgentTaskDraft: currentSetNewAgentTaskDraft,
         } = latestRef.current
 
         // Agent 模式：按当前工作区过滤。持久化草稿在侧栏中无入口，必须优先恢复，
@@ -145,8 +146,16 @@ export function WelcomeView(): React.ReactElement {
           currentSetActiveTabId(result.activeTabId)
           return
         }
-        // 没有任何会话时才创建新的 draft 会话
-        currentCreateAgent({ draft: true })
+        // 没有任何会话时只进入纯渲染草稿，不预先创建后端会话。
+        const draft = { id: createNewAgentTaskDraftId(), workspaceId: currentWs ?? undefined }
+        currentSetNewAgentTaskDraft(draft)
+        const result = openTab(currentTabs, {
+          type: 'agent',
+          sessionId: draft.id,
+          title: '新建任务',
+        })
+        currentSetTabs(result.tabs)
+        currentSetActiveTabId(result.activeTabId)
       }).catch(console.error)
     }
   }, [mode, agentSettingsReady])

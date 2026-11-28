@@ -26,6 +26,7 @@ import {
   unviewedCompletedSessionIdsAtom,
 } from '@/atoms/agent-atoms'
 import { agentSideChatMapAtom } from '@/atoms/chat-atoms'
+import { isNewAgentTaskDraftId, newAgentTaskDraftAtom } from '@/atoms/draft-session-atoms'
 import { useSyncActiveTabSideEffects } from '@/hooks/useSyncActiveTabSideEffects'
 
 interface UseCloseTabReturn {
@@ -44,6 +45,7 @@ export function useCloseTab(): UseCloseTabReturn {
   const setAgentSessions = useSetAtom(agentSessionsAtom)
   const setViewStateMap = useSetAtom(sessionViewStateMapAtom)
   const setSideChatMap = useSetAtom(agentSideChatMapAtom)
+  const setNewAgentTaskDraft = useSetAtom(newAgentTaskDraftAtom)
 
   const clearIdleAgentCompletionNotice = React.useCallback((sessionId: string) => {
     const indicatorMap = store.get(agentSessionIndicatorMapAtom)
@@ -79,6 +81,9 @@ export function useCloseTab(): UseCloseTabReturn {
     // - 关闭预览 Tab → 预览不再打开（保留 lastView，切回不再重建预览）
     // - 关闭会话 Tab（连带其预览）→ 删除整条记录
     if (closingTab) {
+      if (closingTab.type === 'agent' && isNewAgentTaskDraftId(closingTab.sessionId)) {
+        setNewAgentTaskDraft((draft) => draft?.id === closingTab.sessionId ? null : draft)
+      }
       if (isPreviewTab(closingTab)) {
         setViewStateMap((prev) => {
           const current = prev.get(closingTab.sessionId)
@@ -129,7 +134,7 @@ export function useCloseTab(): UseCloseTabReturn {
     if (closingTab && closingTab.type === 'agent') {
       clearIdleAgentCompletionNotice(closingTab.sessionId)
     }
-  }, [tabs, activeTabId, setTabs, setActiveTabId, setViewStateMap, setSideChatMap, syncActiveTabSideEffects, clearIdleAgentCompletionNotice])
+  }, [tabs, activeTabId, setTabs, setActiveTabId, setViewStateMap, setSideChatMap, setNewAgentTaskDraft, syncActiveTabSideEffects, clearIdleAgentCompletionNotice])
 
   const requestClose = React.useCallback((tabId: string) => {
     executeClose(tabId)

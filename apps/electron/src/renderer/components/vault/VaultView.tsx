@@ -29,6 +29,7 @@ import {
 } from '@/atoms/agent-atoms'
 import {
   agentSideChatMapAtom,
+  sideChatConversationIdAtom,
   conversationsAtom,
   conversationDraftsAtom,
   conversationQuotedSelectionMapAtom,
@@ -312,10 +313,12 @@ function VaultMarkdownEditor({
   const setQuotedSelectionMap = useSetAtom(quotedSelectionMapAtom)
   const conversations = useAtomValue(conversationsAtom)
   const sideChatMap = useAtomValue(agentSideChatMapAtom)
+  const globalSideChatConversationId = useAtomValue(sideChatConversationIdAtom)
   const setConversations = useSetAtom(conversationsAtom)
   const setConversationDrafts = useSetAtom(conversationDraftsAtom)
   const setChatQuotedSelectionMap = useSetAtom(conversationQuotedSelectionMapAtom)
   const setSideChatMap = useSetAtom(agentSideChatMapAtom)
+  const setGlobalSideChatConversationId = useSetAtom(sideChatConversationIdAtom)
   const setSidePanelOpen = useSetAtom(agentSidePanelOpenAtomFamily(sessionId ?? 'standalone'))
   const setSidePanelTabMap = useSetAtom(agentDiffPanelTabAtom)
   const focusAgentSessionInput = useFocusAgentSessionInput()
@@ -382,7 +385,7 @@ function VaultMarkdownEditor({
     const quote = createQuote()
     if (!quote || openSelectionChatPendingRef.current) return
 
-    const activeConversationId = sideChatMap.get(sessionId) ?? null
+    const activeConversationId = globalSideChatConversationId ?? sideChatMap.get(sessionId) ?? null
     // 右侧已绑定有效 Chat 时始终复用，避免因激活 Tab 状态短暂不同步而重复创建会话。
     if (activeConversationId) {
       setChatQuotedSelectionMap((previous) => new Map(previous).set(activeConversationId, quote))
@@ -399,10 +402,12 @@ function VaultMarkdownEditor({
         'Obsidian 选区问答',
         selectedChatModel?.modelId,
         selectedChatModel?.channelId,
+        { isDraft: true, isSideChat: true },
       ))
       setConversations((previous) => previous.some((item) => item.id === conversation.id) ? previous : [conversation, ...previous])
       setConversationDrafts((previous) => new Map(previous).set(conversation.id, '我的问题：'))
       setSideChatMap((previous) => new Map(previous).set(sessionId, conversation.id))
+      setGlobalSideChatConversationId(conversation.id)
       setSidePanelOpen(true)
       setSidePanelTabMap((previous) => new Map(previous).set(sessionId, 'chat'))
       setChatQuotedSelectionMap((previous) => new Map(previous).set(conversation.id, quote))
@@ -425,9 +430,11 @@ function VaultMarkdownEditor({
     setChatQuotedSelectionMap,
     setQuotedSelectionMap,
     setSideChatMap,
+    setGlobalSideChatConversationId,
     setSidePanelOpen,
     setSidePanelTabMap,
     sideChatMap,
+    globalSideChatConversationId,
   ])
 
   const updateDraft = React.useCallback((nextDraft: string): void => {

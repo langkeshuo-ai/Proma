@@ -483,7 +483,7 @@ export function AssistantTurnRenderer({ turn, allMessages, basePath, onFork, onR
     [turn.turnMessages]
   )
 
-  // 本轮主线 text 块拼接：操作栏 CopyButton 与右键菜单「创建子会话」预填共用同一来源
+  // 本轮主线 text 块拼接：操作栏 CopyButton 与右键菜单「创建子代理」预填共用同一来源
   const assistantTextContent = topLevelBlocks
     .filter((b) => b.type === 'text' && 'text' in b)
     .map((b) => (b as { text: string }).text)
@@ -649,7 +649,7 @@ export function AssistantTurnRenderer({ turn, allMessages, basePath, onFork, onR
       </ContextMenuTrigger>
       <ContextMenuContent className="w-48 z-[9999]">
         <ContextMenuItem onClick={() => onCreateSubSession?.(assistantTextContent)}>
-          创建子会话
+          创建子代理
         </ContextMenuItem>
       </ContextMenuContent>
     </ContextMenu>
@@ -973,7 +973,7 @@ function UserInputMessage({ message, onAgentHistoryQuoteClick, onCreateSubSessio
   const nonImageFiles = attachedFiles.filter((f) => !isImageFile(f.filename))
   const meta = extractMeta(message as unknown as SDKMessage)
 
-  // 右键菜单「创建子会话」预填：消息正文（剥离定时运行标记）
+  // 右键菜单「创建子代理」预填：消息正文（剥离定时运行标记）
   const subSessionTaskPrefill = stripScheduledRunMarker(rawText).trim()
 
   const handleImageEditComplete = React.useCallback((editedDataUrl: string): void => {
@@ -1116,7 +1116,7 @@ function UserInputMessage({ message, onAgentHistoryQuoteClick, onCreateSubSessio
       </ContextMenuTrigger>
       <ContextMenuContent className="w-48 z-[9999]">
         <ContextMenuItem onClick={() => onCreateSubSession?.(subSessionTaskPrefill)}>
-          创建子会话
+          创建子代理
         </ContextMenuItem>
       </ContextMenuContent>
     </ContextMenu>

@@ -1022,11 +1022,12 @@ export interface McpServerEntry {
   oauth?: McpOAuthConfiguration
   /** 是否为内置 MCP（不可删除，仅可配置 env） */
   isBuiltin?: boolean
-  /** 最后一次测试结果 */
+  /** 最后一次测试结果；诊断字段由主进程生成，且不包含凭据或服务端原始响应。 */
   lastTestResult?: {
     success: boolean
     message: string
     timestamp: number
+    diagnostic?: import('../utils/mcp-health').McpHealthDiagnostic
   }
 }
 
@@ -1064,6 +1065,7 @@ export interface McpConnectionMutationResult {
   verification: {
     success: boolean
     message: string
+    diagnostic?: import('../utils/mcp-health').McpHealthDiagnostic
   }
 }
 
@@ -1290,6 +1292,7 @@ export interface WorkspaceCapabilities {
     lastTestResult?: {
       success: boolean
       timestamp: number
+      diagnostic?: import('../utils/mcp-health').McpHealthDiagnostic
     }
   }>
   builtinMcpServers: BuiltinMcpServerSummary[]
@@ -1337,6 +1340,8 @@ export interface AgentSendInput {
   retryOfErrorUuid?: string
   /** 触发来源：用户手动、定时任务、父 Agent 委派或外部 Bridge（用于权限与 UI 区分）。 */
   triggeredBy?: 'user' | 'automation' | 'delegation' | 'external'
+  /** 侧边聊天桥接任务身份，仅由主进程内部传递，不能由 renderer 伪造关联完成事件。 */
+  bridgeTaskId?: string
   /** 定时任务执行上下文（注入到系统提示词，用户不可见） */
   automationContext?: string
 }
@@ -1842,6 +1847,12 @@ export const AGENT_IPC_CHANNELS = {
   ACTIVE_SESSIONS_SNAPSHOT: 'agent:active-sessions-snapshot',
   /** 获取指定会话中仍由主进程持有的 deferred queue 快照。 */
   GET_QUEUED_MESSAGES: 'agent:get-queued-messages',
+  /** 列出侧边聊天桥接任务。 */
+  BRIDGE_LIST: 'agent-bridge:list',
+  /** 从侧边聊天提交任务到 Agent 主会话。 */
+  BRIDGE_SUBMIT: 'agent-bridge:submit',
+  /** 重试失败的侧边聊天桥接任务。 */
+  BRIDGE_RETRY: 'agent-bridge:retry',
   /** 获取会话 SDKMessage（Phase 4 新格式） */
   GET_SDK_MESSAGES: 'agent:get-sdk-messages',
   /** 更新会话标题 */

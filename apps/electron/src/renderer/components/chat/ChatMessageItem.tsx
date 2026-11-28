@@ -338,7 +338,7 @@ export const ChatMessageItem = React.memo(function ChatMessageItem({
       </ContextMenuTrigger>
       <ContextMenuContent className="w-48 z-[9999]">
         <ContextMenuItem onClick={() => onCreateSubSession?.(message.content.trim())}>
-          创建子会话
+          创建子代理
         </ContextMenuItem>
       </ContextMenuContent>
     </ContextMenu>

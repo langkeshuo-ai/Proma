@@ -50,6 +50,7 @@ import {
   selectedModelAtom,
 } from '@/atoms/chat-atoms'
 import { activeViewAtom } from '@/atoms/active-view'
+import { createNewAgentTaskDraftId, newAgentTaskDraftAtom } from '@/atoms/draft-session-atoms'
 import { useCreateSession } from '@/hooks/useCreateSession'
 import { useShortcut } from '@/hooks/useShortcut'
 import { useCloseTab } from '@/hooks/useCloseTab'
@@ -84,13 +85,18 @@ export function GlobalShortcuts(): null {
   const shortcutOverrides = useAtomValue(shortcutOverridesAtom)
   const setSendWithCmdEnter = useSetAtom(sendWithCmdEnterAtom)
   const { createChat, createAgent } = useCreateSession()
+  const currentWorkspaceId = useAtomValue(currentAgentWorkspaceIdAtom)
+  const store = useStore()
 
   // Tab 管理（用于关闭标签页）
   const activeTabId = useAtomValue(activeTabIdAtom)
   const activeTab = useAtomValue(activeTabAtom)
   const activeAgentSidePanelTab = useAtomValue(agentDiffPanelTabAtom).get(activeTab?.type === 'agent' ? activeTab.sessionId : '')
   const activeAgentSessionId = activeTab?.type === 'agent' ? activeTab.sessionId : ''
-  const activeDelegationSessionId = useAtomValue(agentSideDelegationMapAtom).get(activeAgentSessionId) ?? null
+  const activeDelegationSessionIds = useAtomValue(agentSideDelegationMapAtom).get(activeAgentSessionId) ?? []
+  const activeDelegationSessionId = activeAgentSidePanelTab?.startsWith('delegation:')
+    ? activeAgentSidePanelTab.slice('delegation:'.length)
+    : activeDelegationSessionIds.at(-1) ?? null
   const activeAgentSidePanelSplit = useAtomValue(agentSidePanelSplitMapAtom).get(activeAgentSessionId) ?? null
   const isActiveAgentSidePanelOpen = useAtomValue(currentSessionSidePanelOpenAtom)
   const agentSessions = useAtomValue(agentSessionsAtom)
@@ -185,11 +191,20 @@ export function GlobalShortcuts(): null {
     'new-session',
     useCallback(() => {
       if (appMode === 'agent') {
-        createAgent({ draft: true })
+        const draft = { id: createNewAgentTaskDraftId(), workspaceId: currentWorkspaceId ?? undefined }
+        store.set(newAgentTaskDraftAtom, draft)
+        const result = openTab(store.get(tabsAtom), {
+          type: 'agent',
+          sessionId: draft.id,
+          title: '新建任务',
+        })
+        store.set(tabsAtom, result.tabs)
+        store.set(activeTabIdAtom, result.activeTabId)
+        store.set(activeViewAtom, 'conversations')
       } else {
         createChat({ draft: true })
       }
-    }, [appMode, createAgent, createChat]),
+    }, [appMode, createAgent, createChat, currentWorkspaceId, store]),
   )
 
   // Cmd+B → 切换侧边栏
@@ -257,7 +272,6 @@ export function GlobalShortcuts(): null {
 
   // ===== 快速任务窗口 → 创建会话并自动发送 =====
 
-  const store = useStore()
 
   useEffect(() => {
     const cleanup = window.electronAPI.onQuickTaskOpenSession(async (data) => {

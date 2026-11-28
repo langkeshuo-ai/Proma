@@ -1,9 +1,9 @@
 /**
- * CreateSubSessionDialog - 手动创建依附主会话的协作子会话对话框
+ * CreateSubSessionDialog - 手动创建依附主会话的协作子代理对话框
  *
  * 在会话消息上右击时唤起；提交后经 window.electronAPI.createDelegationSession
- * 创建委派子会话（parentSessionId + sourceDelegationId 关联），复用侧栏既有的
- * 父子会话树展示。对话框结构照抄 MoveSessionDialog，模型选择复用 ModelSelector
+ * 创建委派子代理（parentSessionId + sourceDelegationId 关联），复用侧栏既有的
+ * 父子代理树展示。对话框结构照抄 MoveSessionDialog，模型选择复用 ModelSelector
  * （用法对齐 AutomationFormView 中「选择模型」的受控模式）。
  */
 
@@ -41,11 +41,11 @@ import type {
 interface CreateSubSessionDialogProps {
   open: boolean
   onOpenChange(open: boolean): void
-  /** 父 Agent 会话 ID（右击消息所在会话），子会话将依附该会话 */
+  /** 父 Agent 会话 ID（右击消息所在会话），子代理将依附该会话 */
   parentSessionId: string
   /** 任务描述预填文本（通常为右击消息的内容） */
   defaultTask: string
-  /** 创建成功回调，返回新子会话 ID */
+  /** 创建成功回调，返回新子代理 ID */
   onCreated?(childSessionId: string): void
 }
 
@@ -114,15 +114,15 @@ export function CreateSubSessionDialog({
         role: MANUAL_DELEGATION_ROLE,
       }
       const result: CreateManualDelegationResult = await window.electronAPI.createDelegationSession(input)
-      toast.success('已创建子会话', {
+      toast.success('已创建子代理', {
         description: `角色：${MANUAL_DELEGATION_ROLE}，可在侧栏父会话下查看`,
       })
       onCreated?.(result.childSessionId)
       onOpenChange(false)
     } catch (error) {
-      console.error('[创建子会话] 创建失败:', error)
+      console.error('[创建子代理] 创建失败:', error)
       const message = error instanceof Error ? error.message : '未知错误'
-      toast.error('创建子会话失败', { description: message })
+      toast.error('创建子代理失败', { description: message })
       setCreating(false)
     }
   }
@@ -131,9 +131,9 @@ export function CreateSubSessionDialog({
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent>
         <DialogHeader>
-          <DialogTitle>创建协作子会话</DialogTitle>
+          <DialogTitle>创建子代理</DialogTitle>
           <DialogDescription>
-            新子会话将依附当前主会话并行工作，可在侧栏父会话下展开查看。
+            新子代理将依附当前主会话并行工作，可在父会话右侧多开查看。
           </DialogDescription>
         </DialogHeader>
 
@@ -145,7 +145,7 @@ export function CreateSubSessionDialog({
               id="create-subsession-task"
               value={task}
               onChange={(e) => setTask(e.target.value)}
-              placeholder="描述子会话要完成的任务…"
+              placeholder="描述子代理要完成的任务…"
               rows={4}
               maxLength={5000}
             />
@@ -183,7 +183,7 @@ export function CreateSubSessionDialog({
             <div className="flex flex-col">
               <Label htmlFor="create-subsession-readonly">只读模式</Label>
               <span className="text-xs text-muted-foreground">
-                开启后子会话仅规划不执行（plan 模式），关闭则直接执行。
+                开启后子代理仅规划不执行（plan 模式），关闭则直接执行。
               </span>
             </div>
             <Switch
@@ -199,7 +199,7 @@ export function CreateSubSessionDialog({
             取消
           </Button>
           <Button onClick={handleConfirm} disabled={!canSubmit}>
-            {creating ? '创建中...' : '创建子会话'}
+            {creating ? '创建中...' : '创建子代理'}
           </Button>
         </DialogFooter>
       </DialogContent>

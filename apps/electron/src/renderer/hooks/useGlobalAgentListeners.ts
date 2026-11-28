@@ -783,7 +783,7 @@ export function useGlobalAgentListeners(): void {
           store.set(agentSidePanelOpenAtomFamily(upserted.parentSessionId), true)
           store.set(agentDiffPanelTabAtom, (previous) => {
             const next = new Map(previous)
-            next.set(upserted.parentSessionId!, getDelegationSidePanelTab())
+            next.set(upserted.parentSessionId!, getDelegationSidePanelTab(upserted.id))
             return next
           })
           // The UI has actively replaced the right observation slot with this child. Keep the
@@ -1782,7 +1782,7 @@ export function useGlobalAgentListeners(): void {
           const completionPresence = {
             activeSessionId: store.get(activeSessionIdAtom),
             selectedDelegationSessionId: completionParentSessionId
-              ? store.get(agentSideDelegationMapAtom).get(completionParentSessionId) ?? null
+              ? (store.get(agentSideDelegationMapAtom).get(completionParentSessionId) ?? []).at(-1) ?? null
               : null,
             activeSidePanelTab: completionParentSessionId
               ? store.get(agentDiffPanelTabAtom).get(completionParentSessionId)

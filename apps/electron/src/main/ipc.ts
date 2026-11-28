@@ -89,6 +89,8 @@ import type {
   SystemPrompt,
   SystemPromptCreateInput,
   SystemPromptUpdateInput,
+  PromptAssistantInput,
+  PromptAssistantResult,
   ChatToolInfo,
   ChatToolState,
   ChatToolMeta,
@@ -162,6 +164,7 @@ import { getRuntimeStatus, getGitRepoStatus, reinitializeRuntime } from './lib/r
 import { browserController } from './lib/browser-controller'
 import { acknowledgeTerminalOutput, closeTerminalsForSession, createTerminal, getTerminalSnapshot, killTerminal, resizeTerminal, writeTerminal } from './lib/terminal-service'
 import { getMainWindow } from './lib/main-window-store'
+import { assertMainRendererSender } from './ipc-sender-auth'
 import { resolveBrowserProfileKey } from './lib/browser-profile-policy'
 import { getUnstagedChanges, invalidateGitDiffCache, getFileDiff, getUntrackedContent, revertFile, getDiffContents, listWorktrees, getWorktreeChanges, getMainRepoRoot } from './lib/git-diff-service'
 import { registerPromaDirectoryPath, registerPromaFilePath } from './lib/local-file-protocol'
@@ -303,6 +306,7 @@ import {
 } from './lib/agent-session-manager'
 import { runAgent, stopAgent, stopAgentAndDrain, generateAgentTitle, saveFilesToAgentSession, saveFilesToWorkspaceFiles, isAgentSessionActive, isAgentSessionBusy, listActiveAgentSessionSnapshots, listQueuedAgentMessages, reserveAgentSessionStart, queueAgentMessage, submitOrEnqueueAgentMessage, enqueueAgentQueuedMessage, cancelAgentQueuedMessage, moveAgentQueuedMessage, clearAgentQueuedMessages, updateAgentPermissionMode, rewindAgentSession, setVisibleAgentSession } from './lib/agent-service'
 import { permissionService } from './lib/agent-permission-service'
+import { listAgentBridgeTasks, retryAgentBridgeTaskById, submitAgentBridgeTask } from './lib/agent-bridge-service'
 import { resolvePathAgainstAgentCwd } from './lib/agent-file-path'
 import { askUserService } from './lib/agent-ask-user-service'
 import { exitPlanService } from './lib/agent-exit-plan-service'
@@ -433,6 +437,7 @@ import {
   updateAppendSetting,
   setDefaultPrompt,
 } from './lib/system-prompt-manager'
+import { assistPrompt } from './lib/prompt-assistant-service'
 import {
   getLatestRelease,
   listReleases as listGitHubReleases,
@@ -1015,6 +1020,7 @@ async function validateAndConditionallyPersistMcp(
   const verification = {
     success: result.valid,
     message: result.valid ? (result.message ?? 'MCP 连接成功') : (result.reason ?? 'MCP 连接失败'),
+    diagnostic: result.diagnostic,
   }
   const current = getWorkspaceMcpConfig(workspaceSlug)
   const currentEntry = current.servers[name]
@@ -1029,7 +1035,7 @@ async function validateAndConditionallyPersistMcp(
   const nextEntry = {
     ...candidateEntry,
     enabled: verification.success,
-    lastTestResult: { ...verification, timestamp: Date.now() },
+    lastTestResult: { ...verification, timestamp: result.diagnostic.timestamp },
   }
   const config = { servers: { ...current.servers, [name]: nextEntry } }
   clearWorkspaceMcpPendingValidation(workspaceSlug, name)
@@ -1907,8 +1913,8 @@ export function registerIpcHandlers(): void {
   // 创建对话
   ipcMain.handle(
     CHAT_IPC_CHANNELS.CREATE_CONVERSATION,
-    async (_, title?: string, modelId?: string, channelId?: string): Promise<ConversationMeta> => {
-      return createConversation(title, modelId, channelId)
+    async (_, title?: string, modelId?: string, channelId?: string, options?: { isDraft?: boolean; isSideChat?: boolean }): Promise<ConversationMeta> => {
+      return createConversation(title, modelId, channelId, options)
     }
   )
 
@@ -1934,6 +1940,12 @@ export function registerIpcHandlers(): void {
     async (_, id: string, messageId: string, radius?: number): Promise<ChatMessage[]> => {
       return getConversationMessagesAround(id, messageId, radius)
     }
+  )
+
+  // 保存对话
+  ipcMain.handle(
+    CHAT_IPC_CHANNELS.SAVE_CONVERSATION,
+    async (_, id: string): Promise<ConversationMeta> => updateConversationMeta(id, { isDraft: false }),
   )
 
   // 更新对话标题
@@ -3232,7 +3244,8 @@ export function registerIpcHandlers(): void {
           lastTestResult: {
             success: result.valid,
             message: result.valid ? (result.message ?? 'MCP 连接成功') : (result.reason ?? 'MCP 连接失败'),
-            timestamp: Date.now(),
+            timestamp: result.diagnostic.timestamp,
+            diagnostic: result.diagnostic,
           },
         }
       })
@@ -3296,12 +3309,13 @@ export function registerIpcHandlers(): void {
   // 测试 MCP 服务器连接
   ipcMain.handle(
     AGENT_IPC_CHANNELS.TEST_MCP_SERVER,
-    async (_, workspaceSlug: string, name: string, entry: import('@proma/shared').McpServerEntry): Promise<{ success: boolean; message: string }> => {
+    async (_, workspaceSlug: string, name: string, entry: import('@proma/shared').McpServerEntry): Promise<{ success: boolean; message: string; diagnostic: import('@proma/shared').McpHealthDiagnostic }> => {
       const { validateMcpServer } = await import('./lib/mcp-validator')
       const result = await validateMcpServer(name, entry, workspaceSlug)
       return {
         success: result.valid,
         message: result.valid ? (result.message ?? '连接成功') : (result.reason || '连接失败'),
+        diagnostic: result.diagnostic,
       }
     }
   )
@@ -3580,6 +3594,30 @@ export function registerIpcHandlers(): void {
     }
   )
 
+  ipcMain.handle(
+    AGENT_IPC_CHANNELS.BRIDGE_LIST,
+    async (event, query?: import('@proma/shared').AgentBridgeTasksQuery): Promise<import('@proma/shared').AgentBridgeTask[]> => {
+      assertMainRendererSender(getMainWindow(), event.sender.id)
+      return listAgentBridgeTasks(query)
+    },
+  )
+
+  ipcMain.handle(
+    AGENT_IPC_CHANNELS.BRIDGE_SUBMIT,
+    async (event, input: import('@proma/shared').SubmitAgentBridgeTaskInput): Promise<import('@proma/shared').AgentBridgeSubmitResult> => {
+      assertMainRendererSender(getMainWindow(), event.sender.id)
+      return submitAgentBridgeTask(input, event.sender)
+    },
+  )
+
+  ipcMain.handle(
+    AGENT_IPC_CHANNELS.BRIDGE_RETRY,
+    async (event, input: import('@proma/shared').RetryAgentBridgeTaskInput): Promise<import('@proma/shared').AgentBridgeSubmitResult> => {
+      assertMainRendererSender(getMainWindow(), event.sender.id)
+      return retryAgentBridgeTaskById(input.taskId, event.sender)
+    },
+  )
+
   // renderer 的当前 Agent Tab 决定 partial 消息是前台 20fps 还是后台 4fps。
   ipcMain.handle(
     AGENT_IPC_CHANNELS.SET_VISIBLE_STREAM_SESSION,
@@ -3620,7 +3658,8 @@ export function registerIpcHandlers(): void {
 
   ipcMain.handle(
     AGENT_IPC_CHANNELS.GET_QUEUED_MESSAGES,
-    async (_, sessionId: string): Promise<import('@proma/shared').AgentQueuedMessageSnapshot[]> => {
+    async (event, sessionId: string): Promise<import('@proma/shared').AgentQueuedMessageSnapshot[]> => {
+      assertMainRendererSender(getMainWindow(), event.sender.id)
       if (!sessionId || typeof sessionId !== 'string') return []
       return listQueuedAgentMessages(sessionId)
     },
@@ -3630,20 +3669,23 @@ export function registerIpcHandlers(): void {
   ipcMain.handle(
     AGENT_IPC_CHANNELS.ENQUEUE_QUEUED_MESSAGE,
     async (event, input: import('@proma/shared').AgentDeferredQueueMessageInput): Promise<void> => {
+      assertMainRendererSender(getMainWindow(), event.sender.id)
       enqueueAgentQueuedMessage(input, event.sender)
     },
   )
 
   ipcMain.handle(
     AGENT_IPC_CHANNELS.CANCEL_QUEUED_MESSAGE,
-    async (_, input: import('@proma/shared').AgentQueuedMessageControlInput): Promise<boolean> => {
+    async (event, input: import('@proma/shared').AgentQueuedMessageControlInput): Promise<boolean> => {
+      assertMainRendererSender(getMainWindow(), event.sender.id)
       return cancelAgentQueuedMessage(input)
     },
   )
 
   ipcMain.handle(
     AGENT_IPC_CHANNELS.MOVE_QUEUED_MESSAGE,
-    async (_, input: import('@proma/shared').AgentMoveQueuedMessageInput): Promise<boolean> => {
+    async (event, input: import('@proma/shared').AgentMoveQueuedMessageInput): Promise<boolean> => {
+      assertMainRendererSender(getMainWindow(), event.sender.id)
       return moveAgentQueuedMessage(input)
     },
   )
@@ -4865,6 +4907,14 @@ export function registerIpcHandlers(): void {
     async (_, id: string | null): Promise<void> => {
       return setDefaultPrompt(id)
     }
+  )
+
+  // 使用真实子代理整理当前输入或智能分组提示词资产
+  ipcMain.handle(
+    SYSTEM_PROMPT_IPC_CHANNELS.ASSIST,
+    async (_, input: PromptAssistantInput): Promise<PromptAssistantResult> => {
+      return assistPrompt(input)
+    },
   )
 
   // ===== GitHub Release =====

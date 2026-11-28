@@ -63,6 +63,7 @@ import type {
   FileAttachment,
   AttachmentSaveInput,
 } from '@proma/shared'
+import { getGeminiModelCapability } from '@proma/shared'
 
 interface ChatViewProps {
   conversationId: string
@@ -114,6 +115,15 @@ function ChatViewInner({ conversationId }: ChatViewProps): React.ReactElement {
   const [thinkingEnabled] = useConversationThinkingEnabled()
   const [thinkingLevel] = useConversationThinkingLevel()
   const [conversationPromptId] = useConversationPromptId()
+  const chatThinkingCapability = React.useMemo(
+    () => getGeminiModelCapability(selectedModel?.modelId),
+    [selectedModel?.modelId],
+  )
+  const effectiveChatThinkingLevel = chatThinkingCapability && thinkingEnabled
+    ? chatThinkingCapability.thinkingLevels.includes(thinkingLevel)
+      ? thinkingLevel
+      : chatThinkingCapability.defaultThinkingLevel
+    : undefined
 
   // ===== 全局 atoms（Map 结构，按 conversationId 读取） =====
   const conversations = useAtomValue(conversationsAtom)
@@ -171,10 +181,10 @@ function ChatViewInner({ conversationId }: ChatViewProps): React.ReactElement {
 
   /** 创建成功：提示并打开子会话 Tab 直接查看（标题未生成前用兜底文案，落盘后会被标题事件覆盖） */
   const handleSubSessionCreated = React.useCallback((childSessionId: string): void => {
-    toast.success('子会话已创建', {
-      description: '协作子会话已创建并依附当前会话，已为你打开子会话 Tab。',
+    toast.success('子代理已创建', {
+      description: '子代理已依附当前会话，已为你打开独立 Tab。',
     })
-    openSession('agent', childSessionId, '协作子会话')
+    openSession('agent', childSessionId, '子代理')
   }, [openSession])
   const isStreaming = streamState?.streaming ?? false
   const streamingContent = streamState?.content ?? ''
@@ -292,7 +302,14 @@ function ChatViewInner({ conversationId }: ChatViewProps): React.ReactElement {
         channelId: selectedModel.channelId,
         modelId: selectedModel.modelId,
       })
-      // 取消 draft 标记，让会话出现在侧边栏
+      // 普通草稿首条消息发送后自动保存；侧边聊天必须由右上角按钮显式保存。
+      if (!conversation?.isSideChat && conversation?.isDraft) {
+        void window.electronAPI.saveConversation(conversationId).then((updated) => {
+          setConversations((prev) => prev.some((item) => item.id === updated.id)
+            ? prev.map((item) => item.id === updated.id ? updated : item)
+            : [updated, ...prev])
+        }).catch(console.error)
+      }
       setDraftSessionIds((prev: Set<string>) => {
         if (!prev.has(conversationId)) return prev
         const next = new Set(prev)
@@ -374,8 +391,8 @@ function ChatViewInner({ conversationId }: ChatViewProps): React.ReactElement {
       contextLength,
       contextDividers: options?.contextDividersOverride ?? contextDividers,
       attachments: savedAttachments.length > 0 ? savedAttachments : undefined,
-      thinkingEnabled: thinkingEnabled || undefined,
-      thinkingLevel: thinkingEnabled ? thinkingLevel : undefined,
+      thinkingEnabled: effectiveChatThinkingLevel !== undefined || undefined,
+      thinkingLevel: effectiveChatThinkingLevel,
       systemMessage: resolveSystemMessage(conversationPromptId, promptConfig, userProfile.userName),
       enabledToolIds: activeToolIds.length > 0 ? activeToolIds : undefined,
     }
@@ -429,8 +446,7 @@ function ChatViewInner({ conversationId }: ChatViewProps): React.ReactElement {
     pendingAttachments,
     contextLength,
     contextDividers,
-    thinkingEnabled,
-    thinkingLevel,
+    effectiveChatThinkingLevel,
     conversationPromptId,
     promptConfig,
     userProfile.userName,
@@ -772,7 +788,7 @@ function ChatViewInner({ conversationId }: ChatViewProps): React.ReactElement {
           'w-[300px] h-full transition-opacity duration-200 titlebar-no-drag',
           promptSidebarOpen ? 'opacity-100' : 'opacity-0 pointer-events-none'
         )}>
-          <PromptEditorSidebar />
+          <PromptEditorSidebar conversationId={conversationId} />
         </div>
       </div>
 

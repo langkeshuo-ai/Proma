@@ -261,6 +261,8 @@ export interface AgentPendingPrompt {
   additionalDirectories?: string[]
   /** 保留调用方关联的 Todo 引用元数据，发送时由用户确认。 */
   mentionedTodoIds?: string[]
+  /** 纯新建任务草稿转换为真实会话后，自动提交首条任务。 */
+  send?: boolean
 }
 
 // ===== Atoms =====
@@ -698,12 +700,12 @@ export function sanitizeWorkspaceComponentTabs(tabs: readonly string[]): Workspa
 
 /** 协作子 Agent 尚未提供标题时仍需有可见的 Tab 标签。 */
 export function getDelegationTabLabel(title: string | null | undefined): string {
-  return title?.trim() || '委派任务'
+  return title?.trim() || '子代理'
 }
 
 export type AgentSidePanelBaseTab = 'files' | 'changes' | 'chat' | 'temporary-agent' | 'delegation' | WorkspaceComponentTab
 /** 工作区组件、每个 Pi 探索分支、协作子 Agent、浏览器网页和文件预览都处于右侧工作区顶栏。 */
-export type AgentSidePanelTab = AgentSidePanelBaseTab | `exploration:${string}` | `browser:${string}` | `preview:${string}` | `terminal:${string}`
+export type AgentSidePanelTab = AgentSidePanelBaseTab | `exploration:${string}` | `delegation:${string}` | `browser:${string}` | `preview:${string}` | `terminal:${string}`
 
 /** 用户主动进入这些项目级能力时，Agent 后续的改动提示不得抢走当前视图。 */
 export function isUserPriorityWorkspaceComponentTab(
@@ -732,11 +734,15 @@ export function getExplorationSidePanelTab(branchSessionId: string): AgentSidePa
   return `exploration:${branchSessionId}`
 }
 
-/** 右侧当前观察的协作子 Agent：key 为父会话 ID，value 为唯一子会话 ID。 */
-export const agentSideDelegationMapAtom = atom<Map<string, string>>(new Map())
+/** 右侧已打开的协作子 Agent：key 为父会话 ID，value 为已打开的子会话 ID 列表。 */
+export const agentSideDelegationMapAtom = atom<Map<string, string[]>>(new Map())
 
-export function getDelegationSidePanelTab(): AgentSidePanelTab {
-  return 'delegation'
+export function getDelegationSidePanelTab(childSessionId?: string): AgentSidePanelTab {
+  return childSessionId ? `delegation:${childSessionId}` : 'delegation'
+}
+
+export function getDelegationSessionIdFromSidePanelTab(tab: string): string | null {
+  return tab.startsWith('delegation:') ? tab.slice('delegation:'.length) : null
 }
 
 export function getExplorationSessionIdFromSidePanelTab(tab: AgentSidePanelTab | 'exploration'): string | null {

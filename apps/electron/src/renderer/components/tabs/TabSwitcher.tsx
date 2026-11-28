@@ -180,7 +180,7 @@ export function TabSwitcher(): ReactElement | null {
       sections.push({
         id: 'collaboration',
         title: '当前协作',
-        description: '父会话与子会话',
+        description: '父会话与子代理',
         candidates: relatedCandidates,
       })
     }
@@ -530,7 +530,7 @@ function SwitcherCandidateRow({
         {candidate.isDelegation ? (
           <>
             <GitBranch className="size-2.5" />
-            子会话
+            子代理
           </>
         ) : candidate.type === 'agent' ? (
           <>

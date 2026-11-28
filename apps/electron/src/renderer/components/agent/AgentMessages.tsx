@@ -1127,13 +1127,17 @@ export const AgentMessages = React.memo(function AgentMessages({
   const structuralGroups = structuralGroupsRef.current
 
   // 搜索记录与迷你地图一样只依赖结构快照，流式 token 不触发全文重建。
+  const userNavigationGroups = React.useMemo(
+    () => structuralGroups.filter((group) => group.type === 'user'),
+    [structuralGroups],
+  )
   const localSearchRecordInputs = React.useMemo<LocalSearchRecordInput[]>(
-    () => toTranscript(structuralGroups).map((turn, index) => ({
-      messageId: getGroupId(structuralGroups[index]!),
+    () => toTranscript(userNavigationGroups).map((turn, index) => ({
+      messageId: getGroupId(userNavigationGroups[index]!),
       role: turn.role,
       text: turn.text,
     })),
-    [structuralGroups],
+    [userNavigationGroups],
   )
   const localSearchRecords = React.useMemo<LocalSearchRecord[]>(
     () => createLocalSearchRecords(localSearchRecordInputs),
@@ -1146,16 +1150,13 @@ export const AgentMessages = React.memo(function AgentMessages({
 
   // 迷你地图数据 — 只依赖结构快照，流式 token 不触发 getGroupPreview 正则
   const minimapItems: MinimapItem[] = React.useMemo(
-    () => structuralGroups.map((group) => ({
+    () => userNavigationGroups.map((group) => ({
       id: getGroupId(group),
-      role: group.type === 'user' ? 'user' as const
-        : group.type === 'system' ? 'status' as const
-        : 'assistant' as const,
+      role: 'user' as const,
       preview: getGroupPreview(group),
-      avatar: group.type === 'user' ? userProfile.avatar : undefined,
-      model: group.type === 'assistant-turn' ? group.model : undefined,
+      avatar: userProfile.avatar,
     })),
-    [structuralGroups, userProfile.avatar]
+    [userNavigationGroups, userProfile.avatar]
   )
 
   // 同步 minimap 缓存到 Tab 级别（供 Tab hover 预览使用）。

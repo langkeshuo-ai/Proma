@@ -16,7 +16,7 @@ import { mkdir as mkdirAsync, writeFile as writeFileAsync } from 'node:fs/promis
 import { BrowserWindow } from 'electron'
 import type { WebContents } from 'electron'
 import type { ToolDefinition } from '@earendil-works/pi-coding-agent'
-import { AGENT_IPC_CHANNELS, MAX_ATTACHMENT_SIZE } from '@proma/shared'
+import { AGENT_IPC_CHANNELS, MAX_ATTACHMENT_SIZE, getAgentRunId } from '@proma/shared'
 import type {
   AgentSendInput,
   AgentGenerateTitleInput,
@@ -53,6 +53,7 @@ import { AgentStreamRouteRegistry } from './agent-stream-route-registry'
 import { AgentQueueCoordinator } from './agent-queue-coordinator'
 import { isStaleActiveQueueError } from './agent-queue-routing'
 import { shouldStopBeforeAgentRun } from './agent-stop-policy'
+import { onAgentBridgeRunComplete, onAgentBridgeRunStarted } from './agent-bridge-service'
 
 // ===== 实例创建 =====
 
@@ -273,6 +274,11 @@ export async function runAgent(
   const route = registerWebContents(input.sessionId, webContents)
   // deferred queue runs carry their queue id as an internal extension.
   const queueMessageId = (input as Partial<AgentDeferredQueueMessageInput>).queueMessageId
+  // Queue dispatch allocates the run identity before sendMessage enters its async preflight.
+  // Register it now so completeBeforeRun can settle a bridge task even when onRunStarted is skipped.
+  if (input.runGeneration != null) {
+    onAgentBridgeRunStarted(input.sessionId, input.bridgeTaskId, queueMessageId, input.runGeneration)
+  }
   // 开始新一轮执行时清除"完成未确认"与持久化草稿标记。
   // 草稿标记不能只留在 renderer 内存，否则重启后会重新出现在侧栏。
   try {
@@ -306,6 +312,20 @@ export async function runAgent(
         }
       },
       onComplete: (messages, opts) => {
+        const completedRunGeneration = opts?.runGeneration ?? input.runGeneration
+        onAgentBridgeRunComplete({
+          sessionId: input.sessionId,
+          bridgeTaskId: input.bridgeTaskId,
+          queueMessageId,
+          agentRunId: completedRunGeneration != null
+            ? getAgentRunId(input.sessionId, completedRunGeneration)
+            : undefined,
+          runGeneration: completedRunGeneration,
+          messages,
+          resultSubtype: opts?.resultSubtype,
+          resultErrors: opts?.resultErrors,
+          stoppedByUser: opts?.stoppedByUser,
+        })
         publishRunStopped(input.sessionId, opts?.stoppedByUser, opts?.startedAt, opts?.runGeneration)
         eventBus.emit(input.sessionId, {
           kind: 'proma_event',
@@ -339,6 +359,7 @@ export async function runAgent(
         )
       },
       onRunStarted: ({ startedAt, runGeneration }) => {
+        onAgentBridgeRunStarted(input.sessionId, input.bridgeTaskId, queueMessageId, runGeneration)
         eventBus.emit(input.sessionId, {
           kind: 'proma_event',
           event: { type: 'run_started', startedAt, runGeneration },
@@ -361,6 +382,15 @@ export async function runAgent(
   } catch (err) {
     console.error('[Agent 服务] runAgent 未处理异常:', err)
     const errorMessage = err instanceof Error ? err.message : '未知错误'
+    onAgentBridgeRunComplete({
+      sessionId: input.sessionId,
+      bridgeTaskId: input.bridgeTaskId,
+      queueMessageId,
+      agentRunId: input.runGeneration != null ? getAgentRunId(input.sessionId, input.runGeneration) : undefined,
+      runGeneration: input.runGeneration,
+      resultSubtype: 'error',
+      resultErrors: [errorMessage],
+    })
     const target = streamRoutes.getTargetIfOwner(input.sessionId, route.ownerId)
     if (target) {
       target.send(AGENT_IPC_CHANNELS.STREAM_ERROR, {

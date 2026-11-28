@@ -49,6 +49,7 @@ import { useConversationParallelMode } from '@/hooks/useConversationSettings'
 import { getModelLogo, resolveModelProvider } from '@/lib/model-logo'
 import { userProfileAtom } from '@/atoms/user-profile'
 import { channelsAtom } from '@/atoms/chat-atoms'
+import { getUserMessageNavigationItems } from '@/lib/chat-navigation'
 import { tabMinimapCacheAtom } from '@/atoms/tab-atoms'
 import type { ChatMessage, ChatToolActivity } from '@proma/shared'
 
@@ -354,12 +355,9 @@ export function ChatMessages({
   }, [messages, onLoadMessagesAround])
 
   const minimapItems: MinimapItem[] = React.useMemo(
-    () => messages.map((m) => ({
-      id: m.id,
-      role: m.role as MinimapItem['role'],
-      preview: m.content.slice(0, 200),
-      avatar: m.role === 'user' ? userProfile.avatar : undefined,
-      model: m.model,
+    () => getUserMessageNavigationItems(messages).map((message) => ({
+      ...message,
+      avatar: userProfile.avatar,
     })),
     [messages, userProfile.avatar]
   )

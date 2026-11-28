@@ -50,7 +50,7 @@ export interface ReasoningEncoding {
 }
 
 export interface ReasoningProfile {
-  id: 'deepseek-v4-flash' | 'deepseek-flash' | 'deepseek-v4-pro' | 'kimi-k3' | 'glm-5.2' | 'glm-5.3' | 'openai-reasoning-standard' | 'openai-reasoning-max' | 'openai-reasoning-astra' | 'openai-reasoning-sol-luna'
+  id: 'deepseek-v4-flash' | 'deepseek-flash' | 'deepseek-v4-pro' | 'kimi-k3' | 'glm-5.2' | 'glm-5.2-highspeed' | 'glm-5.3' | 'glm-5.3-highspeed' | 'openai-reasoning-standard' | 'openai-reasoning-max' | 'openai-reasoning-astra' | 'openai-reasoning-sol-luna'
   levels: readonly AgentThinkingLevel[]
   defaultLevel: AgentThinkingLevel
   normalize(level: AgentThinkingLevel | undefined): AgentThinkingLevel
@@ -375,7 +375,11 @@ export function resolveReasoningProfile(input: ResolveReasoningProfileInput): Re
         ? K3_PROFILE
         : modelId === 'glm-5.3' || modelId === 'glm-5.3-flash' || modelId === 'glm-5.3-flashx'
           ? GLM_53_PROFILE
+          : modelId === 'glm-5.3-highspeed'
+            ? GLM_53_PROFILE
           : modelId === 'glm-5.2'
+            ? GLM_52_PROFILE
+          : modelId === 'glm-5.2-highspeed'
             ? GLM_52_PROFILE
             : isOpenAITransport && isOpenAIReasoningModel
               ? /^gpt-5\.6(?:-|$)/.test(modelId) ? OPENAI_MAX_PROFILE : OPENAI_STANDARD_PROFILE

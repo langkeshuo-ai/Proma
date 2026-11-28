@@ -29,6 +29,7 @@ import {
 } from '@/atoms/preview-atoms'
 import {
   agentSideChatMapAtom,
+  sideChatConversationIdAtom,
   conversationsAtom,
   conversationDraftsAtom,
   conversationQuotedSelectionMapAtom,
@@ -411,10 +412,12 @@ export function DiffTabContent({ filePath, dirPath, sessionId, gitRoot, previewO
   const selectedChatModel = useAtomValue(selectedModelAtom)
   const conversations = useAtomValue(conversationsAtom)
   const sideChatMap = useAtomValue(agentSideChatMapAtom)
+  const globalSideChatConversationId = useAtomValue(sideChatConversationIdAtom)
   const setConversations = useSetAtom(conversationsAtom)
   const setConversationDrafts = useSetAtom(conversationDraftsAtom)
   const setChatQuotedSelectionMap = useSetAtom(conversationQuotedSelectionMapAtom)
   const setSideChatMap = useSetAtom(agentSideChatMapAtom)
+  const setGlobalSideChatConversationId = useSetAtom(sideChatConversationIdAtom)
   const setSidePanelOpen = useSetAtom(agentSidePanelOpenAtomFamily(sessionId))
   const setSidePanelTabMap = useSetAtom(agentDiffPanelTabAtom)
   const focusAgentSessionInput = useFocusAgentSessionInput()
@@ -1477,7 +1480,7 @@ export function DiffTabContent({ filePath, dirPath, sessionId, gitRoot, previewO
       sourceLabel: previewSelection.filePath,
       capturedAt: Date.now(),
     }
-    const activeConversationId = sideChatMap.get(sessionId) ?? null
+    const activeConversationId = globalSideChatConversationId ?? sideChatMap.get(sessionId) ?? null
     // 右侧已绑定有效 Chat 时始终复用，避免因激活 Tab 状态短暂不同步而重复创建会话。
     if (activeConversationId) {
       setChatQuotedSelectionMap((previous) => new Map(previous).set(activeConversationId, quote))
@@ -1495,6 +1498,7 @@ export function DiffTabContent({ filePath, dirPath, sessionId, gitRoot, previewO
         '预览选区问答',
         selectedChatModel?.modelId,
         selectedChatModel?.channelId,
+        { isDraft: true, isSideChat: true },
       ))
       setConversations((prev) => prev.some((item) => item.id === conversation.id) ? prev : [conversation, ...prev])
       setConversationDrafts((prev) => new Map(prev).set(conversation.id, '我的问题：'))
@@ -1522,9 +1526,11 @@ export function DiffTabContent({ filePath, dirPath, sessionId, gitRoot, previewO
     setChatQuotedSelectionMap,
     setQuotedSelectionMap,
     setSideChatMap,
+    setGlobalSideChatConversationId,
     setSidePanelOpen,
     setSidePanelTabMap,
     sideChatMap,
+    globalSideChatConversationId,
   ])
 
   // persistRef 始终持有最新 persistMarkdownDraft，供 setTimeout / unmount cleanup 调用。

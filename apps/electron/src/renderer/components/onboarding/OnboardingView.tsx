@@ -8,7 +8,7 @@
  *  Step 2：Agent vs Chat 科普（绿色指针指向界面截图中的切换按钮）
  *  Step 3：会话文件/项目文件区别
  *  Step 4：项目概念
- *  Step 5：子会话科普（图：collaboration 子会话）
+ *  Step 5：子代理科普（图：collaboration 子代理）
  *  Step 6：自动任务科普（图：自动任务配置页）
  *  Step 7：记忆功能科普（图：Agent 技能的记忆页面）
  *  Step 8：侧边回答科普（图：历史选区问答）
@@ -589,7 +589,7 @@ const STEP_LABELS: Array<{ step: Exclude<OnboardingStep, 'welcome'>; label: stri
   { step: 'guide', label: 'Agent / Chat' },
   { step: 'project', label: '项目' },
   { step: 'files', label: '文件' },
-  { step: 'subagent', label: '子会话' },
+  { step: 'subagent', label: '子代理' },
   { step: 'automation', label: '自动任务' },
   { step: 'memory', label: '记忆' },
   { step: 'sideanswer', label: '侧边回答' },
@@ -866,14 +866,14 @@ export function OnboardingView({ onComplete, initialStep = 'welcome' }: Onboardi
               magnifierImageOffset: { x: 0.075 },
               imageSrc: guideSubagent,
               highlight: '进阶指南 · 第 1 步',
-              title: '子会话功能',
+              title: '子代理功能',
               paragraphs: [
                 <>
-                  子会话（Collaboration）是 Agent 派生的<b className="font-medium text-neutral-900">独立研究小分队</b>——
-                  你用一句自然语言就能启动，比如「启动 3 个子会话研究躺平现象」。
+                  子代理（Collaboration）是 Agent 派生的<b className="font-medium text-neutral-900">独立研究小分队</b>——
+                  你用一句自然语言就能启动，比如「启动 3 个子代理研究躺平现象」。
                 </>,
                 <>
-                  每个子会话可以用自然语言<b className="font-medium text-neutral-900">指定不同模型</b>（如 GLM、DeepSeek），
+                  每个子代理可以用自然语言<b className="font-medium text-neutral-900">指定不同模型</b>（如 GLM、DeepSeek），
                   拥有<b className="font-medium text-neutral-900">独立的上下文</b>，各自专注一个方向并行研究。
                 </>,
                 <>

@@ -36,6 +36,8 @@ import { cn } from '@/lib/utils'
 import type { Channel, ModelOption, ProviderType } from '@proma/shared'
 import { ChannelPlanQuotaBadge } from './ChannelPlanQuotaBadge'
 import { getModelSelectorOptionVisualState } from './model-selector-visual-state'
+import { ThinkingLevelSwitcher } from './ThinkingLevelSwitcher'
+import type { AgentThinkingLevel, ReasoningCapability } from '@proma/shared'
 
 /** 渠道标题与模型项共享的三列栅格，确保左右边距和文字起点一致。 */
 const MODEL_SELECTOR_ROW_LAYOUT =
@@ -118,6 +120,14 @@ interface ModelSelectorProps {
   excludedProviders?: readonly ProviderType[]
   /** 是否使用全局 modelSelectorOpenAtom 控制打开状态（用于外部拉起，如错误提示按钮） */
   useSharedOpenState?: boolean
+  /** 当前模型的思考能力；传入后在同一 Popover 内显示思考程度。 */
+  reasoningCapability?: ReasoningCapability
+  /** 当前思考档位。 */
+  thinkingLevel?: AgentThinkingLevel
+  /** 思考档位变化回调。 */
+  onThinkingLevelChange?: (level: AgentThinkingLevel) => void
+  /** 思考设置是否暂时不可操作。 */
+  thinkingDisabled?: boolean
 }
 
 export function ModelSelector({
@@ -128,6 +138,10 @@ export function ModelSelector({
   showChannelInTrigger = false,
   excludedProviders,
   useSharedOpenState = false,
+  reasoningCapability,
+  thinkingLevel,
+  onThinkingLevelChange,
+  thinkingDisabled = false,
 }: ModelSelectorProps = {}): React.ReactElement {
   const [conversationModel, setConversationModel] = useConversationModelOptional()
   const conversationId = useConversationIdOptional()
@@ -422,6 +436,15 @@ export function ModelSelector({
             })()
           )}
         </div>
+        {reasoningCapability && thinkingLevel && onThinkingLevelChange && (
+          <ThinkingLevelSwitcher
+            capability={reasoningCapability}
+            level={thinkingLevel}
+            onChange={onThinkingLevelChange}
+            disabled={thinkingDisabled}
+            embedded
+          />
+        )}
       </PopoverContent>
     </Popover>
   )

@@ -110,6 +110,7 @@ export function createConversation(
   title?: string,
   modelId?: string,
   channelId?: string,
+  options?: { isDraft?: boolean; isSideChat?: boolean },
 ): ConversationMeta {
   const index = readIndex()
   const now = Date.now()
@@ -119,6 +120,8 @@ export function createConversation(
     title: title || '新对话',
     modelId,
     channelId,
+    ...(options?.isDraft ? { isDraft: true } : {}),
+    ...(options?.isSideChat ? { isSideChat: true } : {}),
     createdAt: now,
     updatedAt: now,
   }
@@ -308,7 +311,7 @@ export function saveConversationMessages(id: string, messages: ChatMessage[]): v
  */
 export function updateConversationMeta(
   id: string,
-  updates: Partial<Pick<ConversationMeta, 'title' | 'modelId' | 'channelId' | 'contextDividers' | 'contextLength' | 'pinned' | 'archived'>>,
+  updates: Partial<Pick<ConversationMeta, 'title' | 'modelId' | 'channelId' | 'contextDividers' | 'contextLength' | 'pinned' | 'archived' | 'isDraft' | 'isSideChat'>>,
 ): ConversationMeta {
   const index = readIndex()
   const idx = index.conversations.findIndex((c) => c.id === id)

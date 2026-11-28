@@ -5,9 +5,11 @@ import { join } from 'node:path'
 
 type AgentSessionManager = typeof import('./agent-session-manager')
 type AgentSessionContextPrompt = typeof import('./agent-session-context-prompt')
+type AgentSessionUsage = typeof import('./agent-session-usage')
 
 let manager: AgentSessionManager
 let contextPrompt: AgentSessionContextPrompt
+let sessionUsage: AgentSessionUsage
 let tempHome: string
 const originalHome = process.env.HOME
 const originalPromaDev = process.env.PROMA_DEV
@@ -120,6 +122,7 @@ beforeAll(async () => {
   process.env.PROMA_DEV = '0'
   manager = await import('./agent-session-manager')
   contextPrompt = await import('./agent-session-context-prompt')
+  sessionUsage = await import('./agent-session-usage')
 })
 
 afterAll(() => {
@@ -157,6 +160,37 @@ describe('Agent 会话 JSONL 读取', () => {
 
     expect(() => manager.truncateSDKMessages('session-truncate-bad-line', 'assistant-1'))
       .toThrow('JSONL 第 2 行解析失败')
+  })
+})
+
+describe('Agent 会话上下文占用读取', () => {
+  test('Given usage 行跨越 64KB 读取块 When 获取上下文占用率 Then 从文件尾部找到最新 usage 且不依赖整文件 split', () => {
+    const largeResultField = 'x'.repeat(70 * 1024)
+    writeAgentSessionJsonl('session-usage-from-tail', [
+      JSON.stringify({
+        type: 'result',
+        usage: { input_tokens: 100 },
+        modelUsage: { 'old-model': { contextWindow: 1_000 } },
+      }),
+      JSON.stringify({
+        type: 'result',
+        usage: { input_tokens: 200, cache_read_input_tokens: 300, cache_creation_input_tokens: 100 },
+        modelUsage: { '': { contextWindow: 1_000 } },
+        padding: largeResultField,
+      }),
+      JSON.stringify({ type: 'status', status: 'completed' }),
+    ])
+
+    expect(sessionUsage.getSessionContextUsageRatio('session-usage-from-tail')).toBe(0.6)
+  })
+
+  test('Given 会话文件不存在或没有 usage When 获取上下文占用率 Then 返回未知', () => {
+    writeAgentSessionJsonl('session-usage-without-usage', [
+      JSON.stringify({ type: 'status', status: 'running' }),
+    ])
+
+    expect(sessionUsage.getSessionContextUsageRatio('missing-session')).toBeUndefined()
+    expect(sessionUsage.getSessionContextUsageRatio('session-usage-without-usage')).toBeUndefined()
   })
 })
 
