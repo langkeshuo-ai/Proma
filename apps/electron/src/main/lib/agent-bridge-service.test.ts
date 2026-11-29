@@ -3,10 +3,15 @@ import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import * as os from 'node:os'
 import type { WebContents } from 'electron'
-import type { AgentBridgeTask } from '@proma/shared'
+import type { AgentBridgeTask, PromaPermissionMode } from '@proma/shared'
+import { PROMA_DEFAULT_PERMISSION_MODE } from '@proma/shared'
 
 let tasksPath: string
 let service: typeof import('./agent-bridge-service')
+/** 目标会话持久化的权限模式；由用例按需设置，验证权限是否跟随会话。 */
+let targetSessionPermissionMode: PromaPermissionMode | undefined
+/** 每次真正下发给 Agent runtime 的输入，用于校验权限没有被显示层与执行层拆开。 */
+const submittedAgentInputs: { permissionModeOverride?: PromaPermissionMode }[] = []
 
 mock.module('electron', () => ({}))
 mock.module('./config-paths', () => ({
@@ -18,11 +23,15 @@ mock.module('./agent-session-manager', () => ({
     channelId: 'channel-1',
     modelId: 'model-1',
     workspaceId: 'workspace-1',
+    ...(targetSessionPermissionMode ? { permissionMode: targetSessionPermissionMode } : {}),
   }),
   getAgentSessionSDKMessages: () => [],
 }))
 mock.module('./agent-service', () => ({
-  submitOrEnqueueAgentMessage: async () => ({ disposition: 'queued' as const }),
+  submitOrEnqueueAgentMessage: async (input: { permissionModeOverride?: PromaPermissionMode }) => {
+    submittedAgentInputs.push(input)
+    return { disposition: 'queued' as const }
+  },
 }))
 mock.module('./safe-file', () => ({
   readJsonFileSafe: <T>(path: string): T | null => {
@@ -162,5 +171,54 @@ describe('主进程侧边聊天桥接运行关联', () => {
     })
 
     expect(bridgeTaskFor(service.listAgentBridgeTasks(), 'message-before-start').status).toBe('failed')
+  })
+})
+
+describe('桥接任务权限跟随目标会话', () => {
+  const webContents = { isDestroyed: () => false } as unknown as WebContents
+
+  async function submitWithoutPermission(sourceMessageId: string): Promise<{ task: AgentBridgeTask }> {
+    return service.submitAgentBridgeTask({
+      sourceConversationId: 'side-chat',
+      sourceMessageId,
+      targetSessionId: 'target-session',
+      task: '检查构建错误',
+      quotes: [],
+    }, webContents)
+  }
+
+  test('未显式指定权限时跟随目标会话，不再固定为只读计划', async () => {
+    targetSessionPermissionMode = 'bypassPermissions'
+    submittedAgentInputs.length = 0
+    const submitted = await submitWithoutPermission('permission-follow-session')
+    expect(submitted.task.permissionMode).toBe('bypassPermissions')
+    expect(submittedAgentInputs.at(-1)?.permissionModeOverride).toBe('bypassPermissions')
+  })
+
+  test('目标会话处于只读计划时，桥接任务同样只读', async () => {
+    targetSessionPermissionMode = 'plan'
+    submittedAgentInputs.length = 0
+    const submitted = await submitWithoutPermission('permission-plan-session')
+    expect(submitted.task.permissionMode).toBe('plan')
+    expect(submittedAgentInputs.at(-1)?.permissionModeOverride).toBe('plan')
+  })
+
+  test('目标会话未持久化权限时回落到全局默认权限', async () => {
+    targetSessionPermissionMode = undefined
+    const submitted = await submitWithoutPermission('permission-default')
+    expect(submitted.task.permissionMode).toBe(PROMA_DEFAULT_PERMISSION_MODE)
+  })
+
+  test('调用方显式指定权限时以调用方为准', async () => {
+    targetSessionPermissionMode = 'bypassPermissions'
+    const submitted = await service.submitAgentBridgeTask({
+      sourceConversationId: 'side-chat',
+      sourceMessageId: 'permission-explicit',
+      targetSessionId: 'target-session',
+      task: '只出计划',
+      quotes: [],
+      permissionMode: 'plan',
+    }, webContents)
+    expect(submitted.task.permissionMode).toBe('plan')
   })
 })

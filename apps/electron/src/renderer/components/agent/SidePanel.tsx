@@ -1635,7 +1635,7 @@ export function SidePanel({ sessionId, sessionPath, activeTab, onTabChange, widt
     ) : paneTab === 'chat' ? (
       sideChatConversationId ? (
         <div className="flex min-h-0 flex-1 flex-col overflow-hidden">
-          <AgentBridgePanel conversationId={sideChatConversationId} />
+          <AgentBridgePanel conversationId={sideChatConversationId} parentSessionId={sessionId} />
           <div className="min-h-0 flex-1 overflow-hidden"><ChatView conversationId={sideChatConversationId} /></div>
         </div>
       ) : (

@@ -8,6 +8,7 @@ import {
   getAgentRunId,
   isBridgeFailureResult,
   matchesAgentBridgeCompletion,
+  PROMA_DEFAULT_PERMISSION_MODE,
   retryAgentBridgeTask,
   summarizeAgentBridgeMessages,
   transitionAgentBridgeTask,
@@ -34,7 +35,16 @@ interface AgentBridgeIndex {
   tasks: AgentBridgeTask[]
 }
 
-const DEFAULT_PERMISSION_MODE: PromaPermissionMode = 'plan'
+/**
+ * 桥接任务的权限必须与目标会话一致：调用方显式指定时以调用方为准，
+ * 否则跟随目标会话自身持久化的权限模式，再回落到全局默认值。
+ * 旧实现固定为 'plan'，会让侧边聊天转交的任务只出计划、不执行。
+ */
+function resolvePermissionMode(targetSessionId: string, requested?: PromaPermissionMode): PromaPermissionMode {
+  if (requested) return requested
+  return getAgentSessionMeta(targetSessionId)?.permissionMode ?? PROMA_DEFAULT_PERMISSION_MODE
+}
+
 const SAFE_AGENT_FAILURE_MESSAGE = 'Agent 执行失败，请重试。'
 const SAFE_SUBMIT_FAILURE_MESSAGE = 'Agent 任务提交失败，请重试。'
 let cachedIndex: AgentBridgeIndex | undefined
@@ -155,7 +165,7 @@ export async function submitAgentBridgeTask(
     targetSessionId: input.targetSessionId,
     task: input.task.trim(),
     quotes: input.quotes,
-    permissionMode: input.permissionMode ?? DEFAULT_PERMISSION_MODE,
+    permissionMode: resolvePermissionMode(input.targetSessionId, input.permissionMode),
   })
   const index = readIndex()
   writeIndex({ ...index, tasks: [...index.tasks, task] })
