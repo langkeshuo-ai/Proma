@@ -36,6 +36,7 @@ import {
 } from '@proma/shared'
 import type { CanUseToolOptions, PermissionResult } from '../agent-permission-service'
 import { isPromptTooLongError } from '../agent-error-utils'
+import { recordAgentSessionDiagnostics } from '../agent-context-diagnostics-registry'
 
 import type {
   AgentSession,
@@ -63,6 +64,7 @@ import { ProjectInstructionScopeController } from './pi-project-instruction-scop
 import type { ProjectInstructionSource } from '../project-instruction-resolver'
 import { createCodexFastModeExtension, withCodexFastModeServiceTier } from './pi-codex-request-settings'
 import { createDeepSeekReasoningRequestExtension } from './pi-deepseek-reasoning-request-settings'
+import { buildPiCompactionInstructions } from './pi-compaction-instructions'
 import { createOpenAIReasoningRequestExtension } from './pi-openai-reasoning-request-settings'
 import { mergeRuntimeEnv, type AgentRuntimeEnv } from '../agent-runtime-env'
 import { sanitizePiMessageImageContent, sanitizeToolResultImageContent } from '../image-content-validation'
@@ -81,6 +83,10 @@ import { DEFAULT_CONTEXT_WINDOW, buildModel } from './pi-model-registry'
 import { PendingPromptSkillActivationTracker } from './pi-skill-activation-tracker'
 import { normalizePiToolResultDetails, serializePiToolResultPayload } from './pi-tool-result-json'
 import { createPiRetryTerminalGate, mapPiNativeRetryEvent } from './pi-retry-control'
+import {
+  createPiContextDiagnostics,
+  type PiContextDiagnostics,
+} from './pi-context-diagnostics'
 import {
   closePiRequestProxyDispatcher,
   createPiRequestProxyDispatcher,
@@ -873,7 +879,7 @@ export async function compactCurrentSessionAfterTurn(
   onNoop: (message: SDKMessage) => void,
 ): Promise<'compacted' | 'noop'> {
   try {
-    await session.compact()
+    await session.compact(buildPiCompactionInstructions())
     return 'compacted'
   } catch (error) {
     if (!isCompactionNoopError(error)) throw error
@@ -1389,9 +1395,19 @@ export class PiAgentAdapter implements AgentProviderAdapter {
     active.onSkillActivated = input.onSkillActivated
     let unsubscribe: (() => void) | undefined
     let requestProxyDispatcher: Dispatcher | undefined
+    let contextDiagnostics: PiContextDiagnostics | undefined
+    let contextDiagnosticsLogged = false
 
     const cleanupActiveSession = (): void => {
       try {
+        if (contextDiagnostics && !contextDiagnosticsLogged) {
+          contextDiagnosticsLogged = true
+          const snapshot = contextDiagnostics.snapshot()
+          if (this.activeSessions.get(input.sessionId) === active) {
+            recordAgentSessionDiagnostics(input.sessionId, snapshot)
+          }
+          console.info('[Pi Context Diagnostics]', snapshot)
+        }
         unsubscribe?.()
         unsubscribe = undefined
         if (!active.disposed) {
@@ -1432,6 +1448,10 @@ export class PiAgentAdapter implements AgentProviderAdapter {
         ? sdk.SessionManager.open(sessionFile, input.piSessionDir, cwd)
         : sdk.SessionManager.create(cwd, input.piSessionDir)
       const { modelRuntime, model } = await buildModel(sdk, input)
+      contextDiagnostics = createPiContextDiagnostics({
+        model: model.id,
+        contextWindow: model.contextWindow ?? DEFAULT_CONTEXT_WINDOW,
+      })
       const autoCompactionReserveTokens = calculatePiAutoCompactionReserveTokens(
         model.contextWindow ?? DEFAULT_CONTEXT_WINDOW,
       )
@@ -1670,6 +1690,9 @@ export class PiAgentAdapter implements AgentProviderAdapter {
               break
             }
             case 'message_end': {
+              if (isAssistantPiMessage(event.message)) {
+                contextDiagnostics?.recordAssistantUsage(event.message.usage)
+              }
               if (active.interrupting && isAbortedAssistantMessage(event.message)) {
                 const converted = convertPiMessage(event.message, session.sessionId, input.model, {
                   uuid: assistantUuidFor(),
@@ -1756,6 +1779,12 @@ export class PiAgentAdapter implements AgentProviderAdapter {
             case 'auto_retry_end':
               for (const retry of mapPiNativeRetryEvent(event, { runStartedAt: retryRunStartedAt })) input.onRetry?.(retry)
               break
+            case 'tool_execution_start':
+              contextDiagnostics?.recordToolStart()
+              break
+            case 'tool_execution_end':
+              contextDiagnostics?.recordToolEnd(event.isError, event.result)
+              break
             case 'tool_execution_update':
               queue.push({
                 type: 'tool_progress',
@@ -1766,6 +1795,7 @@ export class PiAgentAdapter implements AgentProviderAdapter {
               } as unknown as SDKMessage)
               break
             case 'compaction_start': {
+              contextDiagnostics?.recordCompactionStart(event.reason)
               const afterCompletedTurn = completedAgentTurnPendingCompaction
               completedAgentTurnPendingCompaction = false
               // 压缩开始（手动 /compact 或自动阈值/溢出触发）：发前端已识别的 compacting system 消息，
@@ -1780,6 +1810,12 @@ export class PiAgentAdapter implements AgentProviderAdapter {
               break
             }
             case 'compaction_end':
+              contextDiagnostics?.recordCompactionEnd({
+                success: !event.aborted && event.result !== undefined,
+                ...(event.result?.estimatedTokensAfter !== undefined && {
+                  estimatedTokensAfter: event.result.estimatedTokensAfter,
+                }),
+              })
               if (pendingNativeOverflowRecovery && event.reason === 'overflow') {
                 pendingNativeOverflowRecovery = false
                 const recovered = !event.aborted && event.result !== undefined && event.willRetry
@@ -1836,7 +1872,7 @@ export class PiAgentAdapter implements AgentProviderAdapter {
         // 手动压缩：走 pi 原生 session.compact()，而非把 /compact 当普通 prompt 发给模型。
         // compaction_start/end 事件已在上面的 subscribe 中转成 compacting/compact_boundary system 消息；
         // compact() 不发 agent_end，故这里补一个合成 result 消息收束本轮（供 orchestrator 结束消费循环）。
-        session.compact()
+        session.compact(buildPiCompactionInstructions())
           .then(() => {
             queue.push({
               type: 'result',

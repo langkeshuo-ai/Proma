@@ -51,6 +51,7 @@ import pkg from '../../../package.json' with { type: 'json' }
 import { getFetchFn } from './proxy-fetch'
 import { getEffectiveProxyUrl } from './proxy-settings-service'
 import { appendSDKMessages, updateAgentSessionMeta, getAgentSessionMeta, getAgentSessionMessages, removeSDKErrorMessage, updateSDKUserMessageSkillActivations, rewindPiAgentSession, resolveAgentCwd, getActiveWorktreePath, getAgentCwdMode, getSessionWorkbenchLayout, resolveSessionWorkbenchContextDir, isAgentSessionDeleting } from './agent-session-manager'
+import { isHandoffBlockedTool } from './agent-session-handoff'
 import { getAgentWorkspace, getProjectFilesPath, getWorkspaceMcpConfig, getWorkspaceAttachedDirectories, getWorkspaceAttachedFiles, getWorkspaceAgentsMdPath, readWorkspaceAgentsMd, getWorkspaceMemoryGuidance, isWorkspaceProjectKnowledgeMaintenanceApproved } from './agent-workspace-manager'
 import { getLocalProjectRootStatus } from './project-root-health'
 import { getMcpApiKeyEnvironment, getMcpOAuthHeaders } from './mcp-oauth-service'
@@ -82,6 +83,8 @@ import { createFallbackTitle, sanitizeGeneratedTitle, TITLE_PROMPT } from './tit
 import { claimWorkspaceMemoryRefreshOpportunity } from './agent-memory-refresh-service'
 import { browserController } from './browser-controller'
 import { resolveRuntimeAdditionalDirectories } from './agent-orchestrator-vault-access'
+import { isBashCommandReadOnly, isPowerShellCommandReadOnly } from './agent-plan-command-policy'
+import { accumulateStreamMessage } from './agent-stream-persistence'
 
 // ===== 类型定义 =====
 
@@ -316,7 +319,7 @@ export class AgentOrchestrator {
   async generateTitle(input: AgentGenerateTitleInput, signal?: AbortSignal): Promise<string | null> {
     const { userMessage, channelId, modelId } = input
     if (signal?.aborted) return null
-    console.log('[Agent 标题生成] 开始生成标题:', { channelId, modelId, userMessage: userMessage.slice(0, 50) })
+    console.log('[Agent 标题生成] 开始生成标题:', { channelId, modelId })
 
     // 渠道信息在异常路径也要用于判断是否应用自定义渠道本地兜底，因此提前解析；
     // 同时保留 listChannels 自身的错误边界：解析失败时按“无渠道”处理并返回 null。
@@ -324,7 +327,7 @@ export class AgentOrchestrator {
     try {
       channel = listChannels().find((c) => c.id === channelId)
     } catch (error) {
-      console.warn('[Agent 标题生成] 渠道解析失败:', error)
+      console.warn('[Agent 标题生成] 渠道解析失败')
       return null
     }
     if (!channel) {
@@ -357,13 +360,13 @@ export class AgentOrchestrator {
         if (signal?.aborted) return null
         const title = generatedTitle ? sanitizeGeneratedTitle(generatedTitle) : null
         if (title) {
-          console.log(`[Agent 标题生成] ChatGPT OAuth 语义标题生成成功: "${title}"`)
+          console.log('[Agent 标题生成] ChatGPT OAuth 语义标题生成成功')
           return title
         }
         console.warn('[Agent 标题生成] ChatGPT OAuth 返回空标题，使用本地兜底')
       } catch (error) {
         if (signal?.aborted) return null
-        console.warn('[Agent 标题生成] ChatGPT OAuth 语义标题生成失败，使用本地兜底:', error)
+        console.warn('[Agent 标题生成] ChatGPT OAuth 语义标题生成失败，使用本地兜底')
       }
       return fallbackTitle
     }
@@ -389,10 +392,10 @@ export class AgentOrchestrator {
         return (channel.provider === 'custom') ? createFallbackTitle(userMessage) : null
       }
 
-      console.log(`[Agent 标题生成] 生成标题成功: "${result}"`)
+      console.log('[Agent 标题生成] 生成标题成功')
       return result
     } catch (error) {
-      console.warn('[Agent 标题生成] 生成失败:', error)
+      console.warn('[Agent 标题生成] 生成失败')
       // 自定义渠道的服务端偶发返回空标题/异常响应/超时，异常路径同样要完成重命名。
       return (channel.provider === 'custom') ? createFallbackTitle(userMessage) : null
     }
@@ -446,10 +449,10 @@ export class AgentOrchestrator {
 
       updateAgentSessionMeta(sessionId, { title })
       callbacks.onTitleUpdated(title)
-      console.log(`[Agent 编排] 自动标题生成完成: "${title}"`)
+      console.log('[Agent 编排] 自动标题生成完成')
     } catch (error) {
       if (signal?.aborted) return
-      console.warn('[Agent 编排] 自动标题生成失败:', error)
+      console.warn('[Agent 编排] 自动标题生成失败')
     }
   }
 
@@ -1080,6 +1083,7 @@ export class AgentOrchestrator {
         windowsShellAvailable: process.platform !== 'win32' || runtimeEnv.shellKind != null,
         lastWindowsTerminalProfile: appSettings.lastWindowsTerminalProfile,
         productivityTools,
+        handoffBlocked: !!sessionMeta?.handoffFromSessionId,
       })
       piBuiltinTools = builtinMcpResult.tools
       const collaborationAvailable = builtinMcpResult.collaborationAvailable
@@ -1150,8 +1154,10 @@ export class AgentOrchestrator {
       }
 
       // 12. 读取应用设置并确定权限模式
-      // 权限模式只属于当前 session；新会话默认完全自动模式。
+      // 权限模式只属于当前 session：外部入口可覆盖，否则恢复会话持久化的模式，
+      // 最后才回落到产品默认值。不能忽略 sessionMeta，否则 plan 会话下一轮会回到 bypass。
       const initialPermissionMode: PromaPermissionMode = permissionModeOverride
+        ?? sessionMeta?.permissionMode
         ?? PROMA_DEFAULT_PERMISSION_MODE
       // 注册到 Map，支持运行中动态切换
       this.sessionPermissionModes.set(sessionId, initialPermissionMode)
@@ -1210,52 +1216,6 @@ export class AgentOrchestrator {
         )
       }
 
-      /**
-       * 判断 Bash 命令是否是只读的（计划模式下安全可执行）
-       * 检测写操作特征：文件重定向、破坏性命令、包管理写操作、git 写操作等
-       */
-      const isBashCommandReadOnly = (command: string): boolean => {
-        // 输出重定向：匹配未被数字或 & 前置的 > 符号（排除 2>/dev/null、&> 等 fd 重定向）
-        if (/(?<![0-9&])>/.test(command)) return false
-        // 破坏性文件操作
-        if (/\b(rm|rmdir)\s/.test(command)) return false
-        if (/\bsed\s+[^|&;]*-i/.test(command)) return false  // sed -i 原地编辑
-        if (/\b(chmod|chown|chattr|truncate)\s/.test(command)) return false
-        if (/\b(mv|cp)\s/.test(command)) return false
-        if (/\b(mkdir|touch|mktemp)\s/.test(command)) return false
-        // 包管理器写操作
-        if (/\b(npm|pnpm|yarn|bun)\s+(install|i\b|add|remove|uninstall|update|upgrade|link|unlink)\b/.test(command)) return false
-        if (/\bpip[23]?\s+(install|uninstall|upgrade)\b/.test(command)) return false
-        if (/\b(apt|apt-get|brew|yum|dnf)\s+(install|remove|purge|uninstall|upgrade)\b/.test(command)) return false
-        // Git 写操作
-        if (/\bgit\s+(commit|push|checkout\s+-[bB]|branch\s+-[mMdD]|merge\b|rebase\b|reset\b|stash\s+(drop|pop)\b|add\b|apply\b|cherry-pick\b)/.test(command)) return false
-        // 进程控制
-        if (/\b(kill|killall|pkill)\s/.test(command)) return false
-        // 脚本执行（具有潜在副作用，如 node script.js / python main.py）
-        if (/\b(node|python[23]?|ruby|perl|php)\s+[^-]/.test(command)) return false
-        return true
-      }
-
-      /**
-       * 判断 PowerShell 命令是否可在计划模式只读执行。
-       * 为避免管道、重定向与别名隐含副作用，仅允许显式的只读 cmdlet，或沿用
-       * Bash 策略验证的 Git / JavaScript 工具链探索命令。
-       */
-      const isPowerShellCommandReadOnly = (command: string): boolean => {
-        const trimmed = command.trim()
-        if (!trimmed || /[;`|<>]/.test(trimmed) || /&&|\|\|/.test(trimmed)) return false
-
-        const [commandName] = trimmed.split(/\s+/, 1)
-        const normalizedName = commandName?.toLowerCase()
-        const readOnlyCmdlets = new Set([
-          'get-childitem', 'get-content', 'get-item', 'get-location', 'get-command', 'get-help',
-          'get-process', 'get-date', 'get-culture', 'get-module', 'measure-object',
-          'resolve-path', 'select-string', 'test-path',
-        ])
-        if (normalizedName && readOnlyCmdlets.has(normalizedName)) return true
-
-        return /^(git|bun|npm|pnpm|yarn)\s/.test(trimmed) && isBashCommandReadOnly(trimmed)
-      }
 
       // Plan 模式下允许的只读工具（不包含 Write/Edit/Bash 等写操作）
       const PLAN_MODE_ALLOWED_TOOLS = new Set([
@@ -1306,6 +1266,23 @@ export class AgentOrchestrator {
         if (validationFailure) {
           console.warn(`[Agent 工具验证] 参数缺失: tool=${toolName}, mode=${currentMode}`)
           return validationFailure
+        }
+
+        // 独立主会话交接后，来源会话在目标运行期间进入只读模式；
+        // 避免两个会话同时修改同一任务。目标首轮结束后此限制自然解除。
+        const handoffMeta = getAgentSessionMeta(sessionId)
+        const handoffTargetId = handoffMeta?.handoffTargetSessionId
+        if (
+          handoffTargetId
+          && handoffTargetId !== sessionId
+          && (handoffMeta?.handoffStatus === 'running' || handoffMeta?.handoffStatus === 'created')
+          && this.activeSessions.has(handoffTargetId)
+          && isHandoffBlockedTool(toolName)
+        ) {
+          return {
+            behavior: 'deny' as const,
+            message: '任务所有权已交给独立新会话，当前新会话仍在运行，来源会话只允许读取和查看。请在新会话中继续，或等待其完成后由用户决定是否回到本会话。',
+          }
         }
 
         // ── Write 大文件 token 截断防护 ──
@@ -1956,48 +1933,7 @@ export class AgentOrchestrator {
               }
             }
 
-            // 累积 assistant 和 user 消息用于持久化
-            // - 跳过 replay 消息，避免 resume 时重复写入
-            // - 对 user 消息，仅累积含 tool_result 的（初始用户消息已在步骤 5 手动持久化）
-            // - 对 system 消息，仅累积需要长期可见的状态（压缩 / 权限拒绝）
-            if (msg.type === 'assistant' || msg.type === 'user' || msg.type === 'result') {
-              const msgRecord = msg as Record<string, unknown>
-              if (!msgRecord.isReplay && !isPartialMessage) {
-                if (msg.type === 'user') {
-                  // 仅累积包含 tool_result 的 user 消息（跳过 SDK 重新发出的初始用户消息）
-                  const content = (msg as { message?: { content?: Array<{ type: string }> } }).message?.content
-                  const hasToolResult = Array.isArray(content) && content.some((b) => b.type === 'tool_result')
-                  if (hasToolResult) {
-                    accumulatedMessages.push(msg)
-                  }
-                } else {
-                  // 为结果消息注入渠道信息，确保持久化后能按模型上下文窗口计算压缩阈值
-                  if (msg.type === 'result') {
-                    if (modelId) {
-                      (msg as Record<string, unknown>)._channelModelId = modelId
-                    }
-                    ;(msg as Record<string, unknown>)._channelProvider = channel.provider
-                  }
-                  // 为 assistant 消息注入渠道信息，确保持久化后能正确匹配模型显示名与上下文窗口
-                  if (msg.type === 'assistant') {
-                    const assistantRecord = msg as Record<string, unknown>
-                    if (typeof assistantRecord._createdAt !== 'number') {
-                      assistantRecord._createdAt = streamStartedAt
-                    }
-                    if (modelId) {
-                      assistantRecord._channelModelId = modelId
-                    }
-                    assistantRecord._channelProvider = channel.provider
-                  }
-                  accumulatedMessages.push(msg)
-                }
-              }
-            } else if (msg.type === 'system') {
-              const sysMsg = msg as SDKSystemMessage
-              if (isPersistableSDKSystemMessage(sysMsg)) {
-                accumulatedMessages.push(msg)
-              }
-            }
+            accumulateStreamMessage(msg, accumulatedMessages, modelId, channel.provider, streamStartedAt)
 
             // Turn 结束时：持久化累积消息
             if (msg.type === 'result') {

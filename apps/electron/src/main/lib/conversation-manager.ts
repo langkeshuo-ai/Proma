@@ -6,10 +6,10 @@
  * - 消息存储：~/.proma/conversations/{id}.jsonl（JSONL 格式，逐行追加）
  */
 
-import { readFileSync, writeFileSync, appendFileSync, existsSync, unlinkSync, createReadStream } from 'node:fs'
+import { readFileSync, appendFileSync, existsSync, unlinkSync, createReadStream } from 'node:fs'
 import { stat } from 'node:fs/promises'
 import { createInterface } from 'node:readline'
-import { writeJsonFileAtomic, readJsonFileSafe } from './safe-file'
+import { writeJsonFileAtomic, readJsonFileSafe, writeTextFileAtomic } from './safe-file'
 import { randomUUID } from 'node:crypto'
 import {
   getConversationsIndexPath,
@@ -110,6 +110,7 @@ export function createConversation(
   title?: string,
   modelId?: string,
   channelId?: string,
+  options?: { isDraft?: boolean; isSideChat?: boolean },
 ): ConversationMeta {
   const index = readIndex()
   const now = Date.now()
@@ -119,6 +120,8 @@ export function createConversation(
     title: title || '新对话',
     modelId,
     channelId,
+    ...(options?.isDraft ? { isDraft: true } : {}),
+    ...(options?.isSideChat ? { isSideChat: true } : {}),
     createdAt: now,
     updatedAt: now,
   }
@@ -292,7 +295,8 @@ export function saveConversationMessages(id: string, messages: ChatMessage[]): v
 
   try {
     const content = messages.map((msg) => JSON.stringify(msg)).join('\n') + (messages.length > 0 ? '\n' : '')
-    writeFileSync(filePath, content, 'utf-8')
+    // 原子重写：临时文件 + rename，崩溃时不会留下被截断的 JSONL
+    writeTextFileAtomic(filePath, content)
   } catch (error) {
     console.error(`[对话管理] 保存消息失败 (${id}):`, error)
     throw new Error('保存消息失败')
@@ -308,7 +312,7 @@ export function saveConversationMessages(id: string, messages: ChatMessage[]): v
  */
 export function updateConversationMeta(
   id: string,
-  updates: Partial<Pick<ConversationMeta, 'title' | 'modelId' | 'channelId' | 'contextDividers' | 'contextLength' | 'pinned' | 'archived'>>,
+  updates: Partial<Pick<ConversationMeta, 'title' | 'modelId' | 'channelId' | 'contextDividers' | 'contextLength' | 'pinned' | 'archived' | 'isDraft' | 'isSideChat'>>,
 ): ConversationMeta {
   const index = readIndex()
   const idx = index.conversations.findIndex((c) => c.id === id)
@@ -330,7 +334,7 @@ export function updateConversationMeta(
   index.conversations[idx] = updated
   writeIndex(index)
 
-  console.log(`[对话管理] 已更新对话: ${updated.title} (${updated.id})`)
+  console.log(`[对话管理] 已更新对话: ${updated.id}`)
   return updated
 }
 

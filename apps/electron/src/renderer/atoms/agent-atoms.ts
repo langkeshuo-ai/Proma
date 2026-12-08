@@ -261,6 +261,8 @@ export interface AgentPendingPrompt {
   additionalDirectories?: string[]
   /** 保留调用方关联的 Todo 引用元数据，发送时由用户确认。 */
   mentionedTodoIds?: string[]
+  /** 纯新建任务草稿转换为真实会话后，自动提交首条任务。 */
+  send?: boolean
 }
 
 // ===== Atoms =====
@@ -698,12 +700,12 @@ export function sanitizeWorkspaceComponentTabs(tabs: readonly string[]): Workspa
 
 /** 协作子 Agent 尚未提供标题时仍需有可见的 Tab 标签。 */
 export function getDelegationTabLabel(title: string | null | undefined): string {
-  return title?.trim() || '委派任务'
+  return title?.trim() || '子代理'
 }
 
-export type AgentSidePanelBaseTab = 'files' | 'changes' | 'chat' | 'temporary-agent' | 'delegation' | WorkspaceComponentTab
-/** 工作区组件、每个 Pi 探索分支、协作子 Agent、浏览器网页和文件预览都处于右侧工作区顶栏。 */
-export type AgentSidePanelTab = AgentSidePanelBaseTab | `exploration:${string}` | `browser:${string}` | `preview:${string}` | `terminal:${string}`
+export type AgentSidePanelBaseTab = 'activity' | 'files' | 'changes' | 'chat' | 'temporary-agent' | 'delegation' | WorkspaceComponentTab
+/** 工作区组件、每个 Pi 探索分支、协作子 Agent、浏览器网页、文件预览和每个侧边聊天都处于右侧工作区顶栏。 */
+export type AgentSidePanelTab = AgentSidePanelBaseTab | `exploration:${string}` | `delegation:${string}` | `browser:${string}` | `preview:${string}` | `terminal:${string}` | `sidechat:${string}`
 
 /** 用户主动进入这些项目级能力时，Agent 后续的改动提示不得抢走当前视图。 */
 export function isUserPriorityWorkspaceComponentTab(
@@ -732,11 +734,66 @@ export function getExplorationSidePanelTab(branchSessionId: string): AgentSidePa
   return `exploration:${branchSessionId}`
 }
 
-/** 右侧当前观察的协作子 Agent：key 为父会话 ID，value 为唯一子会话 ID。 */
-export const agentSideDelegationMapAtom = atom<Map<string, string>>(new Map())
+/** 侧边聊天会话标题常量：这些会话永不进入左侧栏，且可同时打开多个。 */
+export const SIDE_CHAT_SESSION_TITLE = '侧边聊天'
 
-export function getDelegationSidePanelTab(): AgentSidePanelTab {
-  return 'delegation'
+/**
+ * 单个 Agent 会话的侧边聊天：key 为归属的父会话 ID，value 为已打开的侧边聊天会话 ID 列表。
+ * 一个父会话可同时拥有多个侧边聊天（各自一个 `sidechat:<id>` Tab），关闭某个只移除该项。
+ */
+export const agentSideChatMapAtom = atom<Map<string, string[]>>(new Map())
+
+export function getSideChatSidePanelTab(sideChatSessionId: string): AgentSidePanelTab {
+  return `sidechat:${sideChatSessionId}`
+}
+
+export function getSideChatSessionIdFromSidePanelTab(tab: AgentSidePanelTab | 'sidechat'): string | null {
+  return tab.startsWith('sidechat:') ? tab.slice('sidechat:'.length) : null
+}
+
+export function isSideChatSidePanelTab(tab: AgentSidePanelTab | 'sidechat'): tab is `sidechat:${string}` {
+  return tab.startsWith('sidechat:')
+}
+
+/** 侧边聊天 Tab 文案：第一个叫「侧边聊天」，之后按序号「侧边聊天 2 / 3 …」。 */
+export function getSideChatTabLabel(index: number): string {
+  return index <= 0 ? SIDE_CHAT_SESSION_TITLE : `${SIDE_CHAT_SESSION_TITLE} ${index + 1}`
+}
+
+/** 侧边聊天列表增删的唯一入口：保证每个会话 ID 只出现一次。 */
+export function addSideChatSession(
+  map: Map<string, string[]>,
+  ownerSessionId: string,
+  sideChatSessionId: string,
+): Map<string, string[]> {
+  const current = map.get(ownerSessionId) ?? []
+  if (current.includes(sideChatSessionId)) return map
+  return new Map(map).set(ownerSessionId, [...current, sideChatSessionId])
+}
+
+export function removeSideChatSession(
+  map: Map<string, string[]>,
+  ownerSessionId: string,
+  sideChatSessionId: string,
+): Map<string, string[]> {
+  const current = map.get(ownerSessionId)
+  if (!current || !current.includes(sideChatSessionId)) return map
+  const next = new Map(map)
+  const remaining = current.filter((id) => id !== sideChatSessionId)
+  if (remaining.length > 0) next.set(ownerSessionId, remaining)
+  else next.delete(ownerSessionId)
+  return next
+}
+
+/** 右侧已打开的协作子 Agent：key 为父会话 ID，value 为已打开的子会话 ID 列表。 */
+export const agentSideDelegationMapAtom = atom<Map<string, string[]>>(new Map())
+
+export function getDelegationSidePanelTab(childSessionId?: string): AgentSidePanelTab {
+  return childSessionId ? `delegation:${childSessionId}` : 'delegation'
+}
+
+export function getDelegationSessionIdFromSidePanelTab(tab: string): string | null {
+  return tab.startsWith('delegation:') ? tab.slice('delegation:'.length) : null
 }
 
 export function getExplorationSessionIdFromSidePanelTab(tab: AgentSidePanelTab | 'exploration'): string | null {
@@ -994,16 +1051,27 @@ export const agentPermissionModeMapAtom = atom<Map<string, PromaPermissionMode>>
  */
 export const sessionPersistedPermissionModeAtom = atomFamily((sessionId: string) =>
   atom((get) => {
-    const sessions = get(agentSessionsAtom)
-    return sessions.find((s) => s.id === sessionId)?.permissionMode
+    return get(agentSessionMetaAtomFamily(sessionId))?.permissionMode
   }),
 )
 
-/** 按 sessionId 派生该 session 是否存在于列表中（冷启动判断用） */
+/** 活动面板补读的直接子代理，独立于侧栏的轻量会话列表。 */
+export const activityDelegationSnapshotsAtom = atom<Map<string, AgentSessionMeta[]>>(new Map())
+
+/** 会话视图和导航也能读取只存在于活动面板中的归档元数据。 */
+export const agentSessionMetaAtomFamily = atomFamily((sessionId: string) => atom((get) => {
+  let meta = get(agentSessionsAtom).find((session) => session.id === sessionId)
+  for (const sessions of get(activityDelegationSnapshotsAtom).values()) {
+    const cached = sessions.find((session) => session.id === sessionId)
+    if (cached && (!meta || cached.updatedAt > meta.updatedAt)) meta = cached
+  }
+  return meta
+}))
+
+/** 按 sessionId 派生该 session 是否存在（含活动面板补读的归档子代理）。 */
 export const sessionExistsAtom = atomFamily((sessionId: string) =>
   atom((get) => {
-    const sessions = get(agentSessionsAtom)
-    return sessions.some((s) => s.id === sessionId)
+    return get(agentSessionMetaAtomFamily(sessionId)) !== undefined
   }),
 )
 

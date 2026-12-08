@@ -311,9 +311,8 @@ export interface AppSettings {
   windowsShellPreference?: WindowsShellPreference
   /** 侧栏「自动任务」合成项目组在项目列表中的位置索引（默认 0 = 最靠前；可拖拽调整） */
   agentAutomationGroupOrder?: number
-  /** 是否已完成 Onboarding 流程 */
+  /** 旧版新手引导状态，仅为兼容已有设置文件而保留；当前界面不再读取。 */
   onboardingCompleted?: boolean
-  /** 已完成的 Onboarding 版本；低于当前版本时会再次展示引导。 */
   onboardingVersion?: number
   /** 是否跳过了环境检测 */
   environmentCheckSkipped?: boolean
@@ -377,17 +376,6 @@ export interface AppSettings {
   agentIsland?: AgentIslandSettings
   /** 主窗口状态（大小、位置、是否最大化） */
   mainWindowState?: MainWindowState
-}
-
-/** 当前发布的 Onboarding 内容版本。提升该值可让所有用户重新完成新版引导。 */
-export const CURRENT_ONBOARDING_VERSION = 2
-
-/** 仅当用户完成过当前版本的引导时，才不再展示 Onboarding。 */
-export function hasCompletedCurrentOnboarding(
-  settings: Pick<AppSettings, 'onboardingCompleted' | 'onboardingVersion'>,
-): boolean {
-  return settings.onboardingCompleted === true
-    && (settings.onboardingVersion ?? 0) >= CURRENT_ONBOARDING_VERSION
 }
 
 /** 主窗口大小、位置和最大化状态 */

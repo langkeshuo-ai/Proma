@@ -2,10 +2,9 @@
  * Agent 权限服务
  *
  * 核心职责：
- * - 实现 canUseTool 回调（供 SDK query 使用）
  * - 管理 pending 权限请求（Promise + Map 模式）
- * - 维护会话级白名单
- * - 工具/命令分类判断
+ * - 为非 bypass 模式的破坏性操作保留单次确认
+ * - 在会话结束或中断时收敛 pending 请求
  *
  * 参考 Craft Agents OSS 的 Promise + Map 异步等待模式。
  */
@@ -15,11 +14,8 @@ import type {
   PromaPermissionMode,
   PermissionRequest,
   DangerLevel,
-  AskUserRequest,
 } from '@proma/shared'
 import {
-  SAFE_TOOLS,
-  isSafeBashCommand,
   isDangerousCommand,
   hasDangerousStructure,
 } from '@proma/shared'
@@ -89,14 +85,8 @@ export interface CanUseToolOptions {
 interface PendingPermission {
   resolve: (result: PermissionResult) => void
   request: PermissionRequest
-}
-
-/** 会话级白名单 */
-interface SessionWhitelist {
-  /** 总是允许的工具名（如 'Write', 'Edit'） */
-  allowedTools: Set<string>
-  /** 总是允许的 Bash 基础命令（如 'git push', 'npm install'） */
-  allowedBashCommands: Set<string>
+  /** 移除本次请求挂在该 AbortSignal 上的监听器；请求结束时必须调用。 */
+  detachAbort?: () => void
 }
 
 /**
@@ -107,60 +97,6 @@ interface SessionWhitelist {
 export class AgentPermissionService {
   /** 待处理的权限请求 Map（requestId → PendingPermission） */
   private pendingPermissions = new Map<string, PendingPermission>()
-
-  /** 会话级白名单 Map（sessionId → SessionWhitelist） */
-  private sessionWhitelists = new Map<string, SessionWhitelist>()
-
-  /**
-   * 创建 canUseTool 回调（auto 模式及 escalation 场景使用）
-   *
-   * SDK 的 auto 模式内置 classifier 自动处理大多数权限决策，仅在 classifier 无法判断时
-   * 才调用此回调（escalation）。返回的函数签名匹配 SDK 的 CanUseTool 类型。
-   */
-  createCanUseTool(
-    sessionId: string,
-    sendToRenderer: (request: PermissionRequest) => void,
-    askUserHandler?: (sessionId: string, input: Record<string, unknown>, signal: AbortSignal, sendToRenderer: (request: AskUserRequest) => void) => Promise<PermissionResult>,
-    sendAskUserToRenderer?: (request: AskUserRequest) => void,
-  ): (toolName: string, input: Record<string, unknown>, options: CanUseToolOptions) => Promise<PermissionResult> {
-    return async (toolName, input, options) => {
-      // AskUserQuestion 拦截：委托给交互式问答服务
-      if (toolName === 'AskUserQuestion' && askUserHandler && sendAskUserToRenderer) {
-        return askUserHandler(sessionId, input, options.signal, sendAskUserToRenderer)
-      }
-
-      const allow = (): PermissionResult => ({ behavior: 'allow' as const, updatedInput: input })
-
-      // Worker（子代理）的工具调用自动批准，避免 UI 等待导致超时死锁
-      if (options.agentID) {
-        return allow()
-      }
-
-      // 会话白名单检查（用户之前选择了"始终允许"）
-      if (this.isWhitelisted(sessionId, toolName, input)) return allow()
-
-      // auto 模式本地 classifier：只读工具（Read/Glob/Grep 及只读 Bash 命令）自动放行
-      // 原因：CLI 的 --permission-prompt-tool stdio 会把每次 tool 调用都转发给 canUseTool，
-      // SDK 的 auto classifier 对只读操作未必真的放行，这里做本地兜底避免用户被无意义的审批打扰
-      if (this.isReadOnlyTool(toolName, input)) return allow()
-
-      // 需要询问用户：构建请求并发送到 UI
-      const request = this.buildPermissionRequest(sessionId, toolName, input, options)
-      sendToRenderer(request)
-
-      return new Promise<PermissionResult>((resolve) => {
-        this.pendingPermissions.set(request.requestId, { resolve, request })
-
-        // 如果 signal 被中止，自动拒绝
-        options.signal.addEventListener('abort', () => {
-          if (this.pendingPermissions.has(request.requestId)) {
-            this.pendingPermissions.delete(request.requestId)
-            resolve({ behavior: 'deny' as const, message: '操作已中止' })
-          }
-        }, { once: true })
-      })
-    }
-  }
 
   /**
    * 为破坏性操作创建不可白名单化的单次确认请求。
@@ -178,15 +114,43 @@ export class AgentPermissionService {
       dangerLevel: 'dangerous',
       allowAlways: false,
     }
+    return this.waitForPermissionDecision(request, options.signal, sendToRenderer)
+  }
+
+  /**
+   * 发送权限请求并等待用户决定。
+   *
+   * abort 监听只服务本次请求：用户响应、会话结束或中断都必须移除监听器，
+   * 避免长期运行的主进程在同一个 AbortSignal 上不断累积监听器。
+   */
+  private waitForPermissionDecision(
+    request: PermissionRequest,
+    signal: AbortSignal,
+    sendToRenderer: (request: PermissionRequest) => void,
+  ): Promise<PermissionResult> {
     sendToRenderer(request)
     return new Promise<PermissionResult>((resolve) => {
-      this.pendingPermissions.set(request.requestId, { resolve, request })
-      options.signal.addEventListener('abort', () => {
-        if (!this.pendingPermissions.has(request.requestId)) return
-        this.pendingPermissions.delete(request.requestId)
-        resolve({ behavior: 'deny' as const, message: '操作已中止' })
-      }, { once: true })
+      const onAbort = (): void => {
+        this.settlePending(request.requestId, { behavior: 'deny' as const, message: '操作已中止' })
+      }
+      const detachAbort = (): void => signal.removeEventListener('abort', onAbort)
+      this.pendingPermissions.set(request.requestId, { resolve, request, detachAbort })
+      if (signal.aborted) {
+        onAbort()
+        return
+      }
+      signal.addEventListener('abort', onAbort, { once: true })
     })
+  }
+
+  /** 结束单个待处理请求：移除 abort 监听后 resolve，保证只结算一次。 */
+  private settlePending(requestId: string, result: PermissionResult): boolean {
+    const pending = this.pendingPermissions.get(requestId)
+    if (!pending) return false
+    this.pendingPermissions.delete(requestId)
+    pending.detachAbort?.()
+    pending.resolve(result)
+    return true
   }
 
   /**
@@ -200,17 +164,12 @@ export class AgentPermissionService {
 
     const sessionId = pending.request.sessionId
 
-    // "总是允许"选项：加入会话白名单
-    if (alwaysAllow && behavior === 'allow' && pending.request.allowAlways !== false) {
-      this.addToWhitelist(sessionId, pending.request.toolName, pending.request.toolInput)
-    }
-
-    pending.resolve(
+    this.settlePending(
+      requestId,
       behavior === 'allow'
         ? { behavior: 'allow' as const, updatedInput: pending.request.toolInput }
         : { behavior: 'deny' as const, message: '用户拒绝了此操作' }
     )
-    this.pendingPermissions.delete(requestId)
     return sessionId
   }
 
@@ -218,10 +177,9 @@ export class AgentPermissionService {
    * 清除指定会话的所有待处理请求（会话结束或中止时调用）
    */
   clearSessionPending(sessionId: string): void {
-    for (const [requestId, pending] of this.pendingPermissions) {
+    for (const [requestId, pending] of [...this.pendingPermissions]) {
       if (pending.request.sessionId === sessionId) {
-        pending.resolve({ behavior: 'deny' as const, message: '会话已结束' })
-        this.pendingPermissions.delete(requestId)
+        this.settlePending(requestId, { behavior: 'deny' as const, message: '会话已结束' })
       }
     }
   }
@@ -231,103 +189,6 @@ export class AgentPermissionService {
    */
   getPendingRequests(): PermissionRequest[] {
     return [...this.pendingPermissions.values()].map((p) => p.request)
-  }
-
-  /**
-   * 清除指定会话的白名单（会话结束时调用）
-   */
-  clearSessionWhitelist(sessionId: string): void {
-    this.sessionWhitelists.delete(sessionId)
-  }
-
-  // ===== 工具分类判断 =====
-
-  /**
-   * 判断工具是否为只读操作（智能模式下自动允许）
-   */
-  private isReadOnlyTool(toolName: string, input: Record<string, unknown>): boolean {
-    // 安全工具白名单
-    if (SAFE_TOOLS.includes(toolName)) return true
-
-    // Bash 工具：检查命令是否匹配安全模式。PowerShell 尚无等价的命令
-    // 分类器，因此全部经用户确认，不能按只读命令自动放行。
-    if (toolName === 'Bash') {
-      const command = typeof input.command === 'string' ? input.command : ''
-      return isSafeBashCommand(command)
-    }
-
-    return false
-  }
-
-  /**
-   * 判断工具/命令是否在会话白名单中
-   */
-  private isWhitelisted(sessionId: string, toolName: string, input: Record<string, unknown>): boolean {
-    const whitelist = this.sessionWhitelists.get(sessionId)
-    if (!whitelist) return false
-
-    // PowerShell 尚未实现命令级白名单和危险命令分类，绝不能把某次
-    // 批准扩展为整个工具的会话授权。
-    if (toolName === 'PowerShell') return false
-
-    // 非 Bash 工具：检查工具名是否在白名单中
-    if (toolName !== 'Bash') {
-      return whitelist.allowedTools.has(toolName)
-    }
-
-    // Bash 工具：即使基础命令在白名单中，也要重新检查完整命令的安全性
-    const command = typeof input.command === 'string' ? input.command : ''
-    if (hasDangerousStructure(command)) return false
-    if (isDangerousCommand(command)) return false
-    const baseCommand = this.extractBaseCommand(command)
-    return whitelist.allowedBashCommands.has(baseCommand)
-  }
-
-  /**
-   * 将工具/命令加入会话白名单
-   */
-  private addToWhitelist(sessionId: string, toolName: string, input: Record<string, unknown>): void {
-    const whitelist = this.getOrCreateWhitelist(sessionId)
-
-    if (toolName !== 'Bash') {
-      // 防御性兜底：即使调用方错误请求“始终允许”，PowerShell 也不得进入工具级白名单。
-      if (toolName !== 'PowerShell') whitelist.allowedTools.add(toolName)
-    } else {
-      const command = typeof input.command === 'string' ? input.command : ''
-      const baseCommand = this.extractBaseCommand(command)
-      if (baseCommand) {
-        whitelist.allowedBashCommands.add(baseCommand)
-      }
-    }
-  }
-
-  /**
-   * 获取或创建会话白名单
-   */
-  private getOrCreateWhitelist(sessionId: string): SessionWhitelist {
-    const existing = this.sessionWhitelists.get(sessionId)
-    if (existing) return existing
-
-    const whitelist: SessionWhitelist = {
-      allowedTools: new Set(),
-      allowedBashCommands: new Set(),
-    }
-    this.sessionWhitelists.set(sessionId, whitelist)
-    return whitelist
-  }
-
-  /**
-   * 提取 Bash 命令的基础命令（用于白名单匹配）
-   *
-   * 提取前两个词（如 "git push"、"npm install"）或第一个词（如 "ls"）。
-   */
-  private extractBaseCommand(command: string): string {
-    const parts = command.trim().split(/\s+/)
-    // 两词组合命令（git push, npm install 等）
-    if (parts.length >= 2 && ['git', 'npm', 'bun', 'yarn', 'pnpm'].includes(parts[0]!)) {
-      return `${parts[0]} ${parts[1]}`
-    }
-    return parts[0] ?? ''
   }
 
   /**

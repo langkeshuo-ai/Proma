@@ -52,6 +52,17 @@ export {
 } from './mcp-transport'
 export { removeMcpServerFromConfig } from './mcp-config'
 export {
+  classifyMcpFailure,
+  createMcpConnectedDiagnostic,
+  createMcpDiagnosticFromValidation,
+} from './mcp-health'
+export type {
+  McpHealthDiagnostic,
+  McpHealthFailureInput,
+  McpHealthStage,
+  McpHealthStatus,
+} from './mcp-health'
+export {
   THINKING_SIGNATURE_ERROR_CODE,
   THINKING_SIGNATURE_ERROR_TITLE,
   THINKING_SIGNATURE_ERROR_MESSAGE,
@@ -94,3 +105,16 @@ export {
   collectSuccessfulSkillReadActivations,
   collectSkillActivations,
 } from './skill-usage'
+
+export {
+  createAgentBridgeTask,
+  getAgentBridgeStatusLabel,
+  transitionAgentBridgeTask,
+  retryAgentBridgeTask,
+  summarizeAgentBridgeMessages,
+  getAgentBridgeQuoteText,
+  getAgentRunId,
+  matchesAgentBridgeCompletion,
+  isBridgeFailureResult,
+  asSDKMessages,
+} from './agent-bridge'

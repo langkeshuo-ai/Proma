@@ -14,11 +14,14 @@
  */
 
 import * as React from 'react'
+import { EmbeddedConversationMode } from '@/contexts/conversation-mode'
+import { activitySessionMetaAtomFamily, updateActivitySessionMetaAtom } from '@/atoms/activity-atoms'
 import { unstable_batchedUpdates } from 'react-dom'
-import { useAtom, useAtomValue, useSetAtom, useStore } from 'jotai'
+import { atom, useAtom, useAtomValue, useSetAtom, useStore } from 'jotai'
 import { toast } from 'sonner'
-import { CornerDownLeft, Square, Settings, X, Copy, Check, Brain, Sparkles, ListTodo, Paperclip } from 'lucide-react'
+import { CornerDownLeft, Square, Settings, X, Copy, Check, Sparkles, ListTodo, Paperclip } from 'lucide-react'
 import { AgentMessages, type AgentHistoryQuoteNavigationRequest } from './AgentMessages'
+import { CreateSubSessionDialog } from './CreateSubSessionDialog'
 import { AgentHeader } from './AgentHeader'
 import { AgentMessageQueue } from './AgentMessageQueue'
 import { SkillMentionNamesProvider } from './SkillMentionNamesProvider'
@@ -34,6 +37,8 @@ import { QuotedSelectionChip } from '@/components/diff/QuotedSelectionChip'
 import { RichTextInput, type RichTextInputHandle } from '@/components/ai-elements/rich-text-input'
 import { SpeechButton } from '@/components/ai-elements/speech-button'
 import { InputToolbarOverflow, type ToolbarItem } from '@/components/ai-elements/InputToolbarOverflow'
+import { PromptEnhanceButton } from '@/components/ai-elements/PromptEnhanceButton'
+import { buildAgentEnhancementContext } from '@/lib/prompt-enhancement-context'
 import {
   inputToolbarActiveButtonClass,
   inputToolbarButtonClass,
@@ -41,14 +46,10 @@ import {
   inputToolbarDisabledButtonClass,
   inputToolbarSendButtonClass,
 } from '@/components/ai-elements/input-toolbar-styles'
-import { preventHoverPopoverFocusRestore } from '@/components/ai-elements/input-toolbar-popover-focus'
 import { Button } from '@/components/ui/button'
 import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip'
-import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover'
-import { Switch } from '@/components/ui/switch'
-import { Slider } from '@/components/ui/slider'
 import {
   AlertDialog,
   AlertDialogAction,
@@ -66,9 +67,11 @@ import { supportsChannelPlanQuota } from '@/lib/channel-plan-quota'
 import {
   clearStopGenerationTarget,
   getStopGenerationTarget,
+  getLastInteractedStopTarget,
   rememberStopGenerationTarget,
 } from '@/lib/stop-generation-target'
-import { previewFileMapAtom, previewPanelOpenMapAtom, quotedSelectionMapAtom, currentQuotedSelectionAtom } from '@/atoms/preview-atoms'
+import { previewFileMapAtom, previewPanelOpenMapAtom, quotedSelectionMapAtom } from '@/atoms/preview-atoms'
+import { activeTabIdAtom, closeTab, tabsAtom } from '@/atoms/tab-atoms'
 import type { QuotedSelection } from '@/atoms/preview-atoms'
 import {
   agentStreamingStatesAtom,
@@ -81,6 +84,7 @@ import {
   currentAgentWorkspaceIdAtom,
   agentPendingPromptAtom,
   agentPendingFilesAtomFamily,
+  agentSessionPendingFilesAtom,
   agentMessageQueueAtomFamily,
   agentWorkspacesAtom,
   agentStreamErrorsAtom,
@@ -115,14 +119,16 @@ import {
   agentDiffPanelTabAtom,
   agentSidePanelOpenAtomFamily,
   agentSideTemporaryAgentMapAtom,
+  agentSideDelegationMapAtom,
   getExplorationSidePanelTab,
+  getDelegationSidePanelTab,
 } from '@/atoms/agent-atoms'
 import { settingsOpenAtom } from '@/atoms/settings-tab'
 import { longTextPasteAsAttachmentEnabledAtom } from '@/atoms/ui-preferences'
 import { channelsAtom, modelSelectorOpenAtom } from '@/atoms/chat-atoms'
 import { todoPlanningGroupsAtom } from '@/atoms/planning-atoms'
 import { useOpenSession } from '@/hooks/useOpenSession'
-import { draftSessionIdsAtom } from '@/atoms/draft-session-atoms'
+import { draftSessionIdsAtom, isNewAgentTaskDraftId, newAgentTaskDraftAtom } from '@/atoms/draft-session-atoms'
 import { sendWithCmdEnterAtom } from '@/atoms/shortcut-atoms'
 import { useOpenPreview } from '@/components/diff/preview-opener'
 import type { AgentDeferredQueueMessageInput, AgentSendInput, AgentPendingFile, AgentThinkingLevel, FileDialogLargeFile, FileDialogResult, ModelOption, ReasoningCapability, SDKMessage, SDKUserMessage } from '@proma/shared'
@@ -299,150 +305,10 @@ function getErrorMessage(error: unknown): string {
   return error instanceof Error ? error.message : String(error)
 }
 
-// ===== 思考模式 Hover Popover =====
+// ===== 思考模式档位常量 =====
 
 const OPENAI_THINKING_LEVELS = ['off', 'low', 'medium', 'high', 'xhigh', 'max'] as const satisfies readonly AgentThinkingLevel[]
 const OPENAI_STANDARD_THINKING_LEVELS = OPENAI_THINKING_LEVELS.slice(0, -1)
-type OpenAIThinkingLevel = AgentThinkingLevel
-const OPENAI_THINKING_LABELS: Record<OpenAIThinkingLevel, string> = {
-  off: '关闭',
-  minimal: '最小',
-  low: '低',
-  medium: '中',
-  high: '高',
-  xhigh: '极高',
-  max: '最大',
-}
-
-function normalizeOpenAIThinkingLevel(
-  level: AgentThinkingLevel | undefined,
-  levels: readonly OpenAIThinkingLevel[],
-): OpenAIThinkingLevel {
-  if (level === 'minimal') return 'low'
-  // max 会话设置在切到非 GPT-5.6 时由主进程降级为 xhigh；UI 同步展示有效档位。
-  if (level === 'max' && !levels.includes('max')) return 'xhigh'
-  return levels.includes(level as OpenAIThinkingLevel) ? level as OpenAIThinkingLevel : 'off'
-}
-
-interface CodexThinkingConfig {
-  thinkingLevel: AgentThinkingLevel
-  levels: readonly OpenAIThinkingLevel[]
-  onThinkingLevelChange: (level: AgentThinkingLevel) => void
-}
-
-interface AgentThinkingPopoverProps {
-  agentThinking: import('@proma/shared').ThinkingConfig | undefined
-  onToggle: () => void
-  codexConfig?: CodexThinkingConfig
-}
-
-function AgentThinkingPopover({ agentThinking, onToggle, codexConfig }: AgentThinkingPopoverProps): React.ReactElement {
-  const [open, setOpen] = React.useState(false)
-  const hoverTimeout = React.useRef<ReturnType<typeof setTimeout> | null>(null)
-  const popoverReceivedFocusRef = React.useRef(false)
-  const isCodex = Boolean(codexConfig)
-  const thinkingLevels = codexConfig?.levels ?? OPENAI_STANDARD_THINKING_LEVELS
-  const normalizedLevel = normalizeOpenAIThinkingLevel(
-    codexConfig?.thinkingLevel,
-    thinkingLevels,
-  )
-  const supportsThinkingToggle = thinkingLevels.includes('off')
-  const isEnabled = isCodex ? !supportsThinkingToggle || normalizedLevel !== 'off' : agentThinking?.type === 'adaptive'
-  const sliderPosition = thinkingLevels.indexOf(normalizedLevel)
-
-  const handleMouseEnter = React.useCallback(() => {
-    if (hoverTimeout.current) clearTimeout(hoverTimeout.current)
-    setOpen(true)
-  }, [])
-
-  const handleMouseLeave = React.useCallback(() => {
-    hoverTimeout.current = setTimeout(() => setOpen(false), 150)
-  }, [])
-
-  React.useEffect(() => {
-    return () => {
-      if (hoverTimeout.current) clearTimeout(hoverTimeout.current)
-    }
-  }, [])
-
-  const handleButtonClick = (): void => {
-    if (codexConfig) {
-      if (!supportsThinkingToggle) return
-      codexConfig.onThinkingLevelChange(isEnabled ? 'off' : 'high')
-      return
-    }
-    onToggle()
-  }
-
-  return (
-    <Popover open={open} onOpenChange={setOpen}>
-      <PopoverTrigger asChild>
-        <Button
-          type="button"
-          variant="ghost"
-          size="icon"
-          className={cn(inputToolbarButtonClass, isEnabled && inputToolbarActiveButtonClass)}
-          onClick={handleButtonClick}
-          onMouseEnter={handleMouseEnter}
-          onMouseLeave={handleMouseLeave}
-        >
-          <Brain className="size-5" />
-        </Button>
-      </PopoverTrigger>
-      <PopoverContent
-        side="top"
-        align="center"
-        sideOffset={8}
-        className="w-64 p-3"
-        onMouseEnter={handleMouseEnter}
-        onMouseLeave={handleMouseLeave}
-        onFocusCapture={() => {
-          popoverReceivedFocusRef.current = true
-        }}
-        onOpenAutoFocus={(e) => e.preventDefault()}
-        onCloseAutoFocus={(event) => {
-          preventHoverPopoverFocusRestore(event, popoverReceivedFocusRef.current)
-          popoverReceivedFocusRef.current = false
-        }}
-      >
-        <div className="flex flex-col gap-3">
-          {codexConfig ? (
-            <>
-              <div className="space-y-2.5">
-                <div className="flex items-center justify-between gap-4">
-                  <span className="text-xs font-medium text-foreground/80">思考深度</span>
-                  <span className="text-xs tabular-nums text-muted-foreground">
-                    {OPENAI_THINKING_LABELS[normalizedLevel]}
-                  </span>
-                </div>
-                <Slider
-                  value={[sliderPosition]}
-                  onValueChange={([position]) => codexConfig.onThinkingLevelChange(thinkingLevels[position!]!)}
-                  min={0}
-                  max={thinkingLevels.length - 1}
-                  step={1}
-                  aria-label="思考深度"
-                />
-                <div className="flex justify-between text-[10px] text-muted-foreground">
-                  {thinkingLevels.map((level) => <span key={level}>{OPENAI_THINKING_LABELS[level]}</span>)}
-                </div>
-              </div>
-            </>
-          ) : (
-            <div className="flex items-center justify-between gap-4">
-              <span className="text-xs text-foreground/70">思考模式</span>
-              <Switch
-                checked={isEnabled}
-                onCheckedChange={onToggle}
-                className="h-4 w-7 [&>span]:size-3 [&>span]:data-[state=checked]:translate-x-3"
-              />
-            </div>
-          )}
-        </div>
-      </PopoverContent>
-    </Popover>
-  )
-}
 
 interface AgentViewProps {
   sessionId: string
@@ -450,7 +316,13 @@ interface AgentViewProps {
   embedded?: boolean
 }
 
-export function AgentView({ sessionId, embedded = false }: AgentViewProps): React.ReactElement {
+export function AgentView(props: AgentViewProps): React.ReactElement {
+  return props.embedded ? (
+    <EmbeddedConversationMode mode="agent"><AgentViewInner {...props} /></EmbeddedConversationMode>
+  ) : <AgentViewInner {...props} />
+}
+
+function AgentViewInner({ sessionId, embedded = false }: AgentViewProps): React.ReactElement {
   const store = useStore()
   const stopShortcutTarget = React.useMemo(() => ({ kind: 'agent' as const, sessionId }), [sessionId])
   const markStopShortcutTarget = React.useCallback(() => {
@@ -461,7 +333,9 @@ export function AgentView({ sessionId, embedded = false }: AgentViewProps): Reac
     return () => clearStopGenerationTarget(stopShortcutTarget)
   }, [stopShortcutTarget])
 
-  const initialCachedMessages = store.get(agentSDKMessagesCacheAtom).get(sessionId)
+  const newAgentTaskDraft = useAtomValue(newAgentTaskDraftAtom)
+  const isNewAgentTaskDraft = isNewAgentTaskDraftId(sessionId) && newAgentTaskDraft?.id === sessionId
+  const initialCachedMessages = isNewAgentTaskDraft ? [] : store.get(agentSDKMessagesCacheAtom).get(sessionId)
   const [persistedSDKMessages, setPersistedSDKMessages] = React.useState<SDKMessage[]>(
     () => initialCachedMessages ?? [],
   )
@@ -491,10 +365,13 @@ export function AgentView({ sessionId, embedded = false }: AgentViewProps): Reac
   const setSessionModelMap = useSetAtom(agentSessionModelMapAtom)
   const [defaultChannelId, setDefaultChannelId] = useAtom(agentChannelIdAtom)
   const [defaultModelId, setDefaultModelId] = useAtom(agentModelIdAtom)
-  const sessions = useAtomValue(agentSessionsAtom)
   const planningGroups = useAtomValue(todoPlanningGroupsAtom)
   const [todoDialogOpen, setTodoDialogOpen] = React.useState(false)
   const [todoDraftTitle, setTodoDraftTitle] = React.useState('')
+  // 手动创建协作子会话：对话框开关 + 预填任务文本 + 目标父会话
+  const [subSessionDialogOpen, setSubSessionDialogOpen] = React.useState(false)
+  const [subSessionDefaultTask, setSubSessionDefaultTask] = React.useState('')
+  const [subSessionParentId, setSubSessionParentId] = React.useState('')
   const [todoSourceText, setTodoSourceText] = React.useState('')
   const [todoGroupId, setTodoGroupId] = React.useState('__none__')
   const [creatingTodo, setCreatingTodo] = React.useState(false)
@@ -504,10 +381,7 @@ export function AgentView({ sessionId, embedded = false }: AgentViewProps): Reac
     const action = operation.action === 'created' ? '创建' : operation.action === 'updated' ? '更新' : '删除'
     toast.success(`已${action}${target}`, { description: `「${operation.title}」` })
   }), [sessionId])
-  const sessionMeta = React.useMemo(
-    () => sessions.find((s) => s.id === sessionId),
-    [sessions, sessionId],
-  )
+  const sessionMeta = useAtomValue(activitySessionMetaAtomFamily(sessionId))
   const sessionMetaChannelId = sessionMeta?.channelId
   const sessionMetaModelId = sessionMeta?.modelId
   const hasSessionMeta = Boolean(sessionMeta)
@@ -519,16 +393,18 @@ export function AgentView({ sessionId, embedded = false }: AgentViewProps): Reac
   const setSettingsOpen = useSetAtom(settingsOpenAtom)
   const setModelSelectorOpen = useSetAtom(modelSelectorOpenAtom)
   const setDraftSessionIds = useSetAtom(draftSessionIdsAtom)
+  const setNewAgentTaskDraft = useSetAtom(newAgentTaskDraftAtom)
   const globalWorkspaceId = useAtomValue(currentAgentWorkspaceIdAtom)
   // 会话已归属工作区时始终以其自身为准；缺少 workspaceId 的旧会话则回退当前项目。
   // 否则 AgentView 会把 workspaceSlug 传成 null，导致 # MCP（以及 / Skill、@ 文件）在
   // 已选中的工作区中仍拿不到能力摘要。
   const currentWorkspaceId = React.useMemo(() => {
-    return sessionMeta?.workspaceId ?? globalWorkspaceId
-  }, [sessionMeta?.workspaceId, globalWorkspaceId])
+    return sessionMeta?.workspaceId ?? (isNewAgentTaskDraft ? newAgentTaskDraft.workspaceId : undefined) ?? globalWorkspaceId
+  }, [isNewAgentTaskDraft, newAgentTaskDraft, sessionMeta?.workspaceId, globalWorkspaceId])
   const [pendingPrompt, setPendingPrompt] = useAtom(agentPendingPromptAtom)
   const [pendingFiles, setPendingFiles] = useAtom(agentPendingFilesAtomFamily(sessionId))
   const [queuedMessages, setQueuedMessages] = useAtom(agentMessageQueueAtomFamily(sessionId))
+
   const workspaces = useAtomValue(agentWorkspacesAtom)
   const setWorkspaces = useSetAtom(agentWorkspacesAtom)
   const [restoreProjectRootDialogOpen, setRestoreProjectRootDialogOpen] = React.useState(false)
@@ -574,7 +450,8 @@ export function AgentView({ sessionId, embedded = false }: AgentViewProps): Reac
   const persistedPermissionMode = useAtomValue(sessionPersistedPermissionModeAtom(sessionId))
   const permissionMode = permissionModeMap.get(sessionId) ?? persistedPermissionMode ?? defaultPermissionMode
   const isPermissionPlanMode = permissionMode === 'plan'
-  const currentQuotedSelection = useAtomValue(currentQuotedSelectionAtom)
+  const sessionQuoteAtom = React.useMemo(() => atom((get) => get(quotedSelectionMapAtom).get(sessionId) ?? null), [sessionId])
+  const currentQuotedSelection = useAtomValue(sessionQuoteAtom)
   const setQuotedSelectionMap = useSetAtom(quotedSelectionMapAtom)
   const openPreview = useOpenPreview()
 
@@ -606,9 +483,11 @@ export function AgentView({ sessionId, embedded = false }: AgentViewProps): Reac
   const suggestion = suggestionsMap.get(sessionId) ?? null
   const setPromptSuggestions = useSetAtom(agentPromptSuggestionsAtom)
   const setAgentSessions = useSetAtom(agentSessionsAtom)
+  const setActivitySessionMeta = useSetAtom(updateActivitySessionMetaAtom)
   const setSidePanelTabMap = useSetAtom(agentDiffPanelTabAtom)
   const setSidePanelOpen = useSetAtom(agentSidePanelOpenAtomFamily(sessionId))
   const setSideTemporaryAgentMap = useSetAtom(agentSideTemporaryAgentMapAtom)
+  const setSideDelegationMap = useSetAtom(agentSideDelegationMapAtom)
   const openSession = useOpenSession()
   const setAttachedDirsMap = useSetAtom(agentAttachedDirectoriesMapAtom)
   const attachedDirsMap = useAtomValue(agentAttachedDirectoriesMapAtom)
@@ -631,6 +510,44 @@ export function AgentView({ sessionId, embedded = false }: AgentViewProps): Reac
   const setDraftsMap = useSetAtom(agentSessionDraftsAtom)
   const setDraftSyncVersions = useSetAtom(agentSessionDraftSyncVersionsAtom)
   const setDraftHtmlMap = useSetAtom(agentSessionDraftHtmlAtom)
+  // 纯渲染任务退出时清除所有按临时 ID 保存的输入状态；发送成功后该 effect
+  // 的清理只针对旧临时 ID，不会影响已转移到真实会话的附件和消息。
+  React.useEffect(() => {
+    if (!isNewAgentTaskDraft) return
+    return () => {
+      setDraftsMap((previous) => {
+        if (!previous.has(sessionId)) return previous
+        const next = new Map(previous)
+        next.delete(sessionId)
+        return next
+      })
+      setDraftHtmlMap((previous) => {
+        if (!previous.has(sessionId)) return previous
+        const next = new Map(previous)
+        next.delete(sessionId)
+        return next
+      })
+      setDraftSyncVersions((previous) => {
+        if (!previous.has(sessionId)) return previous
+        const next = new Map(previous)
+        next.delete(sessionId)
+        return next
+      })
+      setPendingFiles((previous) => {
+        for (const file of previous) {
+          if (file.previewUrl?.startsWith('blob:')) URL.revokeObjectURL(file.previewUrl)
+          window.__pendingAgentFileData?.delete(file.id)
+        }
+        return []
+      })
+      store.set(agentSessionPendingFilesAtom, (previous) => {
+        if (!previous.has(sessionId)) return previous
+        const next = new Map(previous)
+        next.delete(sessionId)
+        return next
+      })
+    }
+  }, [isNewAgentTaskDraft, sessionId, setDraftHtmlMap, setDraftSyncVersions, setDraftsMap, setPendingFiles, store])
   const setInputContent = React.useCallback((value: string) => {
     setDraftSyncVersions((previous) => {
       const next = new Map(previous)
@@ -842,7 +759,7 @@ export function AgentView({ sessionId, embedded = false }: AgentViewProps): Reac
   )
   const isComposerDisabled = isLegacyTranscript || !agentChannelId || !hasAvailableModel
   React.useEffect(() => {
-    if (!agentChannelId || agentModelId) return
+    if (isNewAgentTaskDraft || !agentChannelId || agentModelId) return
 
     const channel = globalChannels.find((c) => c.id === agentChannelId && c.enabled)
     if (!channel) return
@@ -866,13 +783,13 @@ export function AgentView({ sessionId, embedded = false }: AgentViewProps): Reac
         agentModelId: firstModel.id,
       }).catch(console.error)
     }
-  }, [agentChannelId, agentModelId, globalChannels, sessionId, setSessionModelMap, setDefaultModelId])
+  }, [agentChannelId, agentModelId, globalChannels, isNewAgentTaskDraft, sessionId, setSessionModelMap, setDefaultModelId])
 
   // 获取当前 session 的工作路径（文件浏览器需要）
   React.useEffect(() => {
     let disposed = false
 
-    if (!currentWorkspaceId) {
+    if (isNewAgentTaskDraft || !currentWorkspaceId) {
       setSessionPathMap((prev) => {
         if (!prev.has(sessionId)) return prev
         const map = new Map(prev)
@@ -906,7 +823,7 @@ export function AgentView({ sessionId, embedded = false }: AgentViewProps): Reac
       })
 
     return () => { disposed = true }
-  }, [sessionId, currentWorkspaceId, setSessionPathMap])
+  }, [isNewAgentTaskDraft, sessionId, currentWorkspaceId, setSessionPathMap])
 
   // 获取工作区共享文件目录路径（@ 引用时需要搜索）
   const currentWorkspace = workspaces.find((workspace) => workspace.id === currentWorkspaceId)
@@ -1114,6 +1031,11 @@ export function AgentView({ sessionId, embedded = false }: AgentViewProps): Reac
 
   // 加载当前会话消息
   React.useEffect(() => {
+    if (isNewAgentTaskDraft) {
+      setMessagesLoaded(true)
+      setMessagesRefreshing(false)
+      return
+    }
     // 只有切换会话时才进入 loading 态；同一会话在流式完成后的刷新要保留当前
     // persisted/live 消息，避免“助手气泡先消失、持久化消息再恢复”的空窗跳动。
     const isSessionSwitch = loadingSessionIdRef.current !== sessionId
@@ -1212,12 +1134,13 @@ export function AgentView({ sessionId, embedded = false }: AgentViewProps): Reac
         setMessagesRefreshing(false)
       })
     return () => { cancelled = true }
-  }, [sessionId, refreshVersion, setStreamingStates, setLiveMessagesMap, setMessagesCache, store])
+  }, [isNewAgentTaskDraft, sessionId, refreshVersion, setStreamingStates, setLiveMessagesMap, setMessagesCache, store])
 
   // 从会话元数据初始化附加目录（仅冷启动水合，后续由 handleAttachContent/handleDetachDirectory 实时写入）
   React.useEffect(() => {
-    const meta = sessions.find((s) => s.id === sessionId)
-    const dirs = meta?.attachedDirectories ?? []
+    if (isNewAgentTaskDraft) return
+    if (!sessionMeta) return
+    const dirs = sessionMeta.attachedDirectories ?? []
     setAttachedDirsMap((prev) => {
       const existing = prev.get(sessionId)
       if (existing != null) return prev
@@ -1227,12 +1150,13 @@ export function AgentView({ sessionId, embedded = false }: AgentViewProps): Reac
       }
       return map
     })
-  }, [sessionId, sessions, setAttachedDirsMap])
+  }, [isNewAgentTaskDraft, sessionId, sessionMeta, setAttachedDirsMap])
 
   // 从会话元数据初始化附加文件（仅冷启动水合，后续由 attachFile/detachFile 实时写入）
   React.useEffect(() => {
-    const meta = sessions.find((s) => s.id === sessionId)
-    const files = meta?.attachedFiles ?? []
+    if (isNewAgentTaskDraft) return
+    if (!sessionMeta) return
+    const files = sessionMeta.attachedFiles ?? []
     setAttachedFilesMap((prev) => {
       const existing = prev.get(sessionId)
       if (existing != null) return prev
@@ -1242,17 +1166,17 @@ export function AgentView({ sessionId, embedded = false }: AgentViewProps): Reac
       }
       return map
     })
-  }, [sessionId, sessions, setAttachedFilesMap])
+  }, [isNewAgentTaskDraft, sessionId, sessionMeta, setAttachedFilesMap])
 
   // 外部入口创建的新会话只预填提示词；用户确认后再自行发送。
   // 等待 messagesLoaded，避免会话水合时覆盖刚写入的输入草稿。
   React.useEffect(() => {
-    if (!messagesLoaded || !pendingPrompt || pendingPrompt.sessionId !== sessionId) return
+    if (isNewAgentTaskDraft || !messagesLoaded || !pendingPrompt || pendingPrompt.sessionId !== sessionId || pendingPrompt.send) return
 
     setInputContent(pendingPrompt.message)
     setInputHtmlContent('')
     setPendingPrompt(null)
-  }, [messagesLoaded, pendingPrompt, sessionId, setInputContent, setInputHtmlContent, setPendingPrompt])
+  }, [isNewAgentTaskDraft, messagesLoaded, pendingPrompt, sessionId, setInputContent, setInputHtmlContent, setPendingPrompt])
 
   // ===== 附件处理 =====
 
@@ -1902,10 +1826,21 @@ export function AgentView({ sessionId, embedded = false }: AgentViewProps): Reac
     }
   }, [sessionId, addFilesAsAttachments, addPanelDirectory, setAttachedDirsMap, workspaces, currentWorkspaceId, isComposerDisabled])
 
+  // 同一目标的新选择使旧请求失效，迟到失败不能回滚较新的配置。
+  const modelSelectionRequestRef = React.useRef(new Map<string, symbol>())
+  const fastModeRequestRef = React.useRef(new Map<string, symbol>())
+  const reasoningLevelRequestRef = React.useRef(new Map<string, symbol>())
+
   /** ModelSelector 选择回调 */
   const handleModelSelect = React.useCallback((option: ModelOption): void => {
     // 运行中的 Agent query 会继续使用启动时的模型；这里只更新会话配置，供本轮结束后的下一轮使用。
     const modelSwitchDeferred = streaming || backgroundWaiting
+    const previous = store.get(activitySessionMetaAtomFamily(sessionId))
+    const previousChannelId = store.get(agentSessionChannelMapAtom).get(sessionId)
+    const previousModelId = store.get(agentSessionModelMapAtom).get(sessionId)
+    const request = Symbol()
+    modelSelectionRequestRef.current.set(sessionId, request)
+    const optimistic = previous ? { ...previous, channelId: option.channelId, modelId: option.modelId, updatedAt: Math.max(Date.now(), previous.updatedAt) } : undefined
 
     // 更新当前会话的 per-session 配置
     setSessionChannelMap((prev) => {
@@ -1918,11 +1853,7 @@ export function AgentView({ sessionId, embedded = false }: AgentViewProps): Reac
       map.set(sessionId, option.modelId)
       return map
     })
-    setAgentSessions((prev) => prev.map((session) => (
-      session.id === sessionId
-        ? { ...session, channelId: option.channelId, modelId: option.modelId }
-        : session
-    )))
+    if (optimistic) setActivitySessionMeta(optimistic)
 
     // 空闲切换时清除旧的 contextWindow，让下一轮 result 重新提供真实值。
     // 运行中不能清除：当前轮仍在使用旧模型，旧模型的用量显示应保持稳定。
@@ -1946,50 +1877,105 @@ export function AgentView({ sessionId, embedded = false }: AgentViewProps): Reac
       agentModelId: option.modelId,
     }).catch(console.error)
 
+    if (isNewAgentTaskDraft) return
+
     window.electronAPI.updateAgentSessionModel(sessionId, option.channelId, option.modelId)
       .then((updated) => {
-        setAgentSessions((prev) => prev.map((session) => (
-          session.id === updated.id ? updated : session
-        )))
+        const latest = store.get(activitySessionMetaAtomFamily(sessionId))
+        if (modelSelectionRequestRef.current.get(sessionId) !== request || !latest || latest.channelId !== option.channelId || latest.modelId !== option.modelId) return
+        setActivitySessionMeta(latest === optimistic
+          ? { ...updated, updatedAt: Math.max(updated.updatedAt, latest.updatedAt) }
+          : {
+            ...latest,
+            channelId: updated.channelId,
+            modelId: updated.modelId,
+            // 配置成功会自动解归档，但不能覆盖较新的归档操作。
+            archived: updated.updatedAt >= latest.updatedAt && latest.archived === previous?.archived ? updated.archived : latest.archived,
+            updatedAt: Math.max(updated.updatedAt, latest.updatedAt),
+          })
       })
-      .catch(console.error)
+      .catch((error: unknown) => {
+        console.error('[AgentView] 切换模型失败:', error)
+        const latest = store.get(activitySessionMetaAtomFamily(sessionId))
+        if (modelSelectionRequestRef.current.get(sessionId) === request && previous && latest?.channelId === option.channelId && latest.modelId === option.modelId) {
+          setActivitySessionMeta({ ...latest, channelId: previous.channelId, modelId: previous.modelId, updatedAt: Math.max(Date.now(), latest.updatedAt) })
+          setSessionChannelMap((prev) => {
+            if (prev.get(sessionId) !== option.channelId) return prev
+            const map = new Map(prev)
+            if (previousChannelId === undefined) map.delete(sessionId)
+            else map.set(sessionId, previousChannelId)
+            return map
+          })
+          setSessionModelMap((prev) => {
+            if (prev.get(sessionId) !== option.modelId) return prev
+            const map = new Map(prev)
+            if (previousModelId === undefined) map.delete(sessionId)
+            else map.set(sessionId, previousModelId)
+            return map
+          })
+        }
+        toast.error('模型切换失败', { description: getErrorMessage(error) })
+      })
 
     if (modelSwitchDeferred) {
       toast.info('模型已切换，本轮结束后生效')
     }
-  }, [sessionId, streaming, backgroundWaiting, setSessionChannelMap, setSessionModelMap, setDefaultChannelId, setDefaultModelId, setAgentSessions])
+  }, [isNewAgentTaskDraft, sessionId, streaming, backgroundWaiting, store, setSessionChannelMap, setSessionModelMap, setDefaultChannelId, setDefaultModelId, setActivitySessionMeta])
 
   const handleCodexFastModeChange = React.useCallback(async (): Promise<void> => {
-    if (!isCodexFastModeAvailable || streaming || backgroundWaiting || !sessionMeta) return
+    const previous = store.get(activitySessionMetaAtomFamily(sessionId))
+    if (!isCodexFastModeAvailable || streaming || backgroundWaiting || !previous) return
 
-    const previousSessionMeta = sessionMeta
-    const nextEnabled = !codexFastModeEnabled
-    setAgentSessions((prev) => prev.map((item) => (
-      item.id === sessionId ? { ...item, codexFastMode: nextEnabled, updatedAt: Date.now() } : item
-    )))
+    const nextEnabled = !previous.codexFastMode
+    const request = Symbol()
+    fastModeRequestRef.current.set(sessionId, request)
+    const optimistic = { ...previous, codexFastMode: nextEnabled, updatedAt: Math.max(Date.now(), previous.updatedAt) }
+    setActivitySessionMeta(optimistic)
 
     try {
       const updated = await window.electronAPI.updateSessionCodexFastMode(sessionId, nextEnabled)
-      setAgentSessions((prev) => prev.map((item) => item.id === sessionId ? updated : item))
+      const latest = store.get(activitySessionMetaAtomFamily(sessionId))
+      if (fastModeRequestRef.current.get(sessionId) !== request || !latest || latest.codexFastMode !== nextEnabled) return
+      setActivitySessionMeta(latest === optimistic
+        ? { ...updated, updatedAt: Math.max(updated.updatedAt, latest.updatedAt) }
+        : {
+          ...latest,
+          codexFastMode: updated.codexFastMode,
+          archived: updated.updatedAt >= latest.updatedAt && latest.archived === previous.archived ? updated.archived : latest.archived,
+          updatedAt: Math.max(updated.updatedAt, latest.updatedAt),
+        })
     } catch (error) {
       console.error('[AgentView] 切换 Codex Fast Mode 失败:', error)
-      setAgentSessions((prev) => prev.map((item) => item.id === sessionId ? previousSessionMeta : item))
+      const latest = store.get(activitySessionMetaAtomFamily(sessionId))
+      if (fastModeRequestRef.current.get(sessionId) === request && latest?.codexFastMode === nextEnabled) {
+        setActivitySessionMeta({ ...latest, codexFastMode: previous.codexFastMode, updatedAt: Math.max(Date.now(), latest.updatedAt) })
+      }
       toast.error('快速模式切换失败', { description: getErrorMessage(error) })
     }
-  }, [backgroundWaiting, codexFastModeEnabled, isCodexFastModeAvailable, sessionId, sessionMeta, setAgentSessions, streaming])
+  }, [backgroundWaiting, isCodexFastModeAvailable, sessionId, store, setActivitySessionMeta, streaming])
 
   const updateReasoningLevel = React.useCallback(async (thinkingLevel: AgentThinkingLevel): Promise<void> => {
-    if (!isSessionThinkingAvailable || !sessionMeta) return
+    const previous = store.get(activitySessionMetaAtomFamily(sessionId))
+    if (!isSessionThinkingAvailable || !previous) return
 
     const reasoningLevelSwitchDeferred = streaming || backgroundWaiting
-    const previousSessionMeta = sessionMeta
-    setAgentSessions((prev) => prev.map((item) => (
-      item.id === sessionId ? { ...item, reasoningLevel: thinkingLevel, updatedAt: Date.now() } : item
-    )))
+    const request = Symbol()
+    reasoningLevelRequestRef.current.set(sessionId, request)
+    const optimistic = { ...previous, reasoningLevel: thinkingLevel, updatedAt: Math.max(Date.now(), previous.updatedAt) }
+    setActivitySessionMeta(optimistic)
 
     try {
       const updated = await window.electronAPI.updateSessionReasoningLevel(sessionId, thinkingLevel)
-      setAgentSessions((prev) => prev.map((item) => item.id === sessionId ? updated : item))
+      const latest = store.get(activitySessionMetaAtomFamily(sessionId))
+      if (reasoningLevelRequestRef.current.get(sessionId) !== request || !latest || latest.reasoningLevel !== thinkingLevel) return
+      setActivitySessionMeta(latest === optimistic
+        ? { ...updated, updatedAt: Math.max(updated.updatedAt, latest.updatedAt) }
+        : {
+          ...latest,
+          reasoningLevel: updated.reasoningLevel,
+          archived: updated.updatedAt >= latest.updatedAt && latest.archived === previous.archived ? updated.archived : latest.archived,
+          updatedAt: Math.max(updated.updatedAt, latest.updatedAt),
+        })
 
       try {
         await window.electronAPI.updateSettings({ defaultOpenAIThinkingLevel: thinkingLevel })
@@ -2002,21 +1988,35 @@ export function AgentView({ sessionId, embedded = false }: AgentViewProps): Reac
       }
     } catch (error) {
       console.error('[AgentView] 更新 OpenAI 思考深度失败:', error)
-      setAgentSessions((prev) => prev.map((item) => item.id === sessionId ? previousSessionMeta : item))
+      const latest = store.get(activitySessionMetaAtomFamily(sessionId))
+      if (reasoningLevelRequestRef.current.get(sessionId) === request && latest?.reasoningLevel === thinkingLevel) {
+        setActivitySessionMeta({ ...latest, reasoningLevel: previous.reasoningLevel, updatedAt: Math.max(Date.now(), latest.updatedAt) })
+      }
       toast.error('思考深度切换失败', { description: getErrorMessage(error) })
     }
-  }, [backgroundWaiting, isSessionThinkingAvailable, sessionId, sessionMeta, setAgentSessions, streaming])
+  }, [backgroundWaiting, isSessionThinkingAvailable, sessionId, store, setActivitySessionMeta, streaming])
+
+  // 模型切换后 capability 可能收窄：持久化的 reasoningLevel 不在新档位列表内时，
+  // 用 normalizeReasoningCapabilityLevel 归一并写回会话设置（幂等守卫防止重复 IPC）。
+  const normalizedLevelAttemptRef = React.useRef('')
+  React.useEffect(() => {
+    if (!effectiveReasoningCapability) return
+    const persisted = sessionMeta?.reasoningLevel ?? sessionMeta?.openAIThinkingLevel
+    if (!persisted) return
+    if (effectiveReasoningCapability.levels.includes(persisted)) return
+    const normalized = normalizeReasoningCapabilityLevel(effectiveReasoningCapability, persisted)
+    if (!normalized || normalized === persisted) return
+    const attemptKey = `${reasoningCapabilityKey}:${persisted}:${normalized}`
+    if (normalizedLevelAttemptRef.current === attemptKey) return
+    normalizedLevelAttemptRef.current = attemptKey
+    void updateReasoningLevel(normalized)
+  }, [effectiveReasoningCapability, reasoningCapabilityKey, sessionMeta, updateReasoningLevel])
 
   /** 构建 externalSelectedModel 给 ModelSelector */
   const computedSelectedModel = React.useMemo(() => {
     if (!agentChannelId || !agentModelId) return null
     return { channelId: agentChannelId, modelId: agentModelId }
   }, [agentChannelId, agentModelId])
-
-  // 防止瞬态 null 传递给 ModelSelector（防御 overflow remount 时 stableModelInfoRef 丢失）
-  const stableSelectedModelRef = React.useRef(computedSelectedModel)
-  if (computedSelectedModel) stableSelectedModelRef.current = computedSelectedModel
-  const externalSelectedModel = computedSelectedModel ?? stableSelectedModelRef.current
 
   /** 发送消息 */
   const handleSend = React.useCallback(async (overrideText?: string, fromEditor = false): Promise<void> => {
@@ -2026,6 +2026,39 @@ export function AgentView({ sessionId, embedded = false }: AgentViewProps): Reac
     const effectiveText = text || suggestion || ''
     const pendingFilesSnapshot = pendingFilesRef.current
     if (!messagesLoaded || (!effectiveText && pendingFilesSnapshot.length === 0) || !agentChannelId || !hasAvailableModel) return
+    if (isNewAgentTaskDraft) {
+      try {
+        const meta = await window.electronAPI.createAgentSession(
+          undefined,
+          agentChannelId,
+          currentWorkspaceId || undefined,
+          agentModelId || undefined,
+        )
+        setAgentSessions((prev) => [meta, ...prev])
+        setSessionChannelMap((prev) => new Map(prev).set(meta.id, agentChannelId))
+        if (agentModelId) setSessionModelMap((prev) => new Map(prev).set(meta.id, agentModelId))
+        if (pendingFilesSnapshot.length > 0) {
+          store.set(agentPendingFilesAtomFamily(meta.id), pendingFilesSnapshot)
+          setPendingFiles([])
+        }
+        setNewAgentTaskDraft(null)
+        setPendingPrompt({
+          sessionId: meta.id,
+          message: effectiveText,
+          send: true,
+        })
+        openSession('agent', meta.id, meta.title)
+        // 先打开真实会话，再基于最新 store 移除临时草稿 Tab，避免 openSession
+        // 使用旧闭包 Tab 列表时把临时 Tab 一并带回去。
+        const tabResult = closeTab(store.get(tabsAtom), store.get(activeTabIdAtom), sessionId)
+        store.set(tabsAtom, tabResult.tabs)
+        store.set(activeTabIdAtom, tabResult.activeTabId)
+      } catch (error) {
+        console.error('[AgentView] 创建任务会话失败:', error)
+        toast.error('创建任务失败', { description: String(error) })
+      }
+      return
+    }
     if (isStopping) {
       toast.info('正在停止上一轮 Agent', { description: '请等待停止完成后再发送消息。' })
       return
@@ -2220,7 +2253,7 @@ export function AgentView({ sessionId, embedded = false }: AgentViewProps): Reac
       return next
     })
     setAgentSessions((prev) => prev.map((session) => (
-      session.id === sessionId && session.isDraft ? { ...session, isDraft: false } : session
+      session.id === sessionId && session.isDraft && !session.isSideChat ? { ...session, isDraft: false } : session
     )))
 
     // 初始化流式状态（startedAt 由渲染进程生成，传递给主进程原样回传，确保竞态保护使用同一个值）
@@ -2283,7 +2316,14 @@ export function AgentView({ sessionId, embedded = false }: AgentViewProps): Reac
         return map
       })
     })
-  }, [createBaseAdditionalDirectories, preparePendingFilesForSend, restoreQueuedAttachmentsToPending, sessionId, agentChannelId, agentModelId, agentChannelProvider, currentWorkspaceId, streaming, backgroundWaiting, suggestion, hasAvailableModel, store, consumeQuotedSelection, setStreamingStates, setAgentStreamErrors, setPromptSuggestions, setInputContent, setLiveMessagesMap, setDraftSessionIds, setAgentSessions, permissionMode, messagesLoaded, setQueuedMessages, setQuotedSelectionMap, sendPlainTextAgentMessage, isLegacyTranscript, isStopping])
+  }, [createBaseAdditionalDirectories, preparePendingFilesForSend, restoreQueuedAttachmentsToPending, sessionId, agentChannelId, agentModelId, agentChannelProvider, currentWorkspaceId, streaming, backgroundWaiting, suggestion, hasAvailableModel, store, consumeQuotedSelection, setStreamingStates, setAgentStreamErrors, setPromptSuggestions, setInputContent, setLiveMessagesMap, setDraftSessionIds, setAgentSessions, permissionMode, messagesLoaded, setQueuedMessages, setQuotedSelectionMap, sendPlainTextAgentMessage, isLegacyTranscript, isStopping, isNewAgentTaskDraft, setNewAgentTaskDraft, setPendingPrompt, setSessionChannelMap, setSessionModelMap, setPendingFiles, openSession])
+
+  // 纯渲染草稿发送时先创建真实会话；真实会话挂载后自动发送原任务。
+  React.useEffect(() => {
+    if (!messagesLoaded || !pendingPrompt || pendingPrompt.sessionId !== sessionId || !pendingPrompt.send) return
+    setPendingPrompt(null)
+    void handleSend(pendingPrompt.message, true)
+  }, [handleSend, messagesLoaded, pendingPrompt, sessionId, setPendingPrompt])
 
   /** 停止生成。异常流未发出终态时，允许再次下发幂等的 abort 请求。 */
   const handleStop = React.useCallback((): void => {
@@ -2564,6 +2604,33 @@ export function AgentView({ sessionId, embedded = false }: AgentViewProps): Reac
     }
   }, [sessionId, setAgentSessions, setSidePanelOpen, setSidePanelTabMap, setSideTemporaryAgentMap])
 
+  /** 右键消息「创建子会话」：打开预填对话框（parentSessionId 即当前主会话） */
+  const handleCreateSubSession = React.useCallback((parentSessionId: string, task: string): void => {
+    setSubSessionParentId(parentSessionId)
+    setSubSessionDefaultTask(task)
+    setSubSessionDialogOpen(true)
+  }, [])
+
+  /** 透传给消息链的稳定单参包装（与 onFork 等 useCallback 身份稳定的透传模式一致） */
+  const handleCreateSubSessionForView = React.useCallback((task: string): void => {
+    handleCreateSubSession(sessionId, task)
+  }, [handleCreateSubSession, sessionId])
+
+  /** 对话框创建成功：提示并仿 handleFork 打开右侧委派面板聚焦子会话（会话列表由全局监听器刷新） */
+  const handleSubSessionCreated = React.useCallback((childSessionId: string): void => {
+    toast.success('子代理已创建', {
+      description: '子代理已依附当前主会话并行工作，可在右侧多开查看进展。',
+    })
+    setSideDelegationMap((previous) => {
+      const next = new Map(previous)
+      const current = next.get(sessionId) ?? []
+      if (!current.includes(childSessionId)) next.set(sessionId, [...current, childSessionId])
+      return next
+    })
+    setSidePanelOpen(true)
+    setSidePanelTabMap((prev) => new Map(prev).set(sessionId, getDelegationSidePanelTab(childSessionId)))
+  }, [sessionId, setSideDelegationMap, setSidePanelOpen, setSidePanelTabMap])
+
   /** 快照回退：同一会话内回退到指定消息点，恢复文件 + 截断对话 */
   const [rewindTargetUuid, setRewindTargetUuid] = React.useState<string | null>(null)
 
@@ -2627,12 +2694,14 @@ export function AgentView({ sessionId, embedded = false }: AgentViewProps): Reac
   // 监听快捷键系统分发的 focus-input 事件（Cmd+L）
   React.useEffect(() => {
     const handler = (): void => {
-      const proseMirror = document.querySelector('[data-input-mode="agent"] .ProseMirror') as HTMLElement | null
+      const target = getLastInteractedStopTarget()
+      if (target && (target.kind !== 'agent' || target.sessionId !== sessionId)) return
+      const proseMirror = document.querySelector<HTMLElement>(`[data-input-mode="agent"][data-session-id="${CSS.escape(sessionId)}"] .ProseMirror`)
       proseMirror?.focus()
     }
     window.addEventListener('proma:focus-input', handler)
     return () => window.removeEventListener('proma:focus-input', handler)
-  }, [])
+  }, [sessionId])
 
   // 监听文件面板三点菜单「引用到 Agent」事件：在输入框插入 @file 引用
   React.useEffect(() => {
@@ -2823,26 +2892,6 @@ export function AgentView({ sessionId, embedded = false }: AgentViewProps): Reac
       ),
     }] : []),
     { key: 'permission-mode', node: <PermissionModeSelector sessionId={sessionId} /> },
-    {
-      key: 'thinking',
-      node: (
-        <AgentThinkingPopover
-          agentThinking={agentThinking}
-          onToggle={() => {
-            const next = agentThinking?.type === 'adaptive'
-              ? { type: 'disabled' as const }
-              : { type: 'adaptive' as const }
-            setAgentThinking(next)
-            window.electronAPI.updateSettings({ agentThinking: next })
-          }}
-          codexConfig={isSessionThinkingAvailable ? {
-            thinkingLevel: openAIThinkingLevel,
-            levels: openAIThinkingLevels,
-            onThinkingLevelChange: (level) => { void updateReasoningLevel(level) },
-          } : undefined}
-        />
-      ),
-    },
     { key: 'speech', node: <SpeechButton className={inputToolbarButtonClass} voiceInputId={agentVoiceInputId} /> },
     {
       key: 'attach-content',
@@ -2882,14 +2931,8 @@ export function AgentView({ sessionId, embedded = false }: AgentViewProps): Reac
     isCodexFastModeAvailable,
     codexFastModeEnabled,
     handleCodexFastModeChange,
-    isSessionThinkingAvailable,
-    openAIThinkingLevel,
-    openAIThinkingLevels,
-    updateReasoningLevel,
     backgroundWaiting,
     sessionId,
-    agentThinking,
-    setAgentThinking,
     streaming,
     handleAttachContent,
     handleCompact,
@@ -2943,16 +2986,31 @@ export function AgentView({ sessionId, embedded = false }: AgentViewProps): Reac
 
   const inputTrailingNode = (
     <>
-      <div className="flex min-w-0 items-center gap-1 [&_.model-selector-trigger>span]:max-w-[min(18rem,42vw)]">
-        <ModelSelector
-          externalSelectedModel={externalSelectedModel}
-          onModelSelect={handleModelSelect}
-          showChannelInTrigger
-          // 全局打开状态只供主会话的“选择模型”引导使用；右侧嵌入会话必须保持独立，
-          // 否则任一触发器打开时会同时挂载两侧的 Popover，遮挡并阻断模型切换。
-          useSharedOpenState={!embedded}
-        />
-      </div>
+      <ModelSelector
+        key={sessionId}
+        externalSelectedModel={computedSelectedModel}
+        onModelSelect={handleModelSelect}
+        reasoningCapability={effectiveReasoningCapability}
+        thinkingLevel={openAIThinkingLevel}
+        onThinkingLevelChange={(level) => { void updateReasoningLevel(level) }}
+        thinkingDisabled={streaming || backgroundWaiting}
+        showChannelInTrigger
+        // 嵌入的会话不能同时打开主会话的模型菜单。
+        useSharedOpenState={!embedded}
+      />
+      <PromptEnhanceButton
+        key={`enhance:${sessionId}`}
+        kind="agent"
+        model={computedSelectedModel}
+        editorRef={richTextInputRef}
+        getDraftVersion={() => store.get(agentSessionDraftSyncVersionAtomFamily(sessionId))}
+        getContext={() => buildAgentEnhancementContext(store.get(agentSDKMessagesCacheAtom).get(sessionId) ?? [])}
+        onApply={(text) => {
+          setInputHtmlContent('')
+          setInputContent(text)
+        }}
+        disabled={!hasTextInput || !messagesLoaded || isComposerDisabled || streaming || backgroundWaiting}
+      />
       {sendControl}
     </>
   )
@@ -3001,6 +3059,7 @@ export function AgentView({ sessionId, embedded = false }: AgentViewProps): Reac
           onFork={embedded || isLegacyTranscript ? undefined : handleFork}
           onRewind={isLegacyTranscript ? undefined : handleRewindRequest}
           onCreateTodo={handleOpenReplyTodoDialog}
+          onCreateSubSession={embedded || isLegacyTranscript || sessionMeta?.sourceDelegationId ? undefined : handleCreateSubSessionForView}
           onCompact={handleCompact}
           onAddHistoryQuote={handleAddHistoryQuote}
           explorationEnabled={!embedded}
@@ -3020,7 +3079,7 @@ export function AgentView({ sessionId, embedded = false }: AgentViewProps): Reac
 
         {/* 输入区域 — 交互横幅显示时隐藏，由横幅替代 */}
         {!hasBannerOverlay && (
-        <div className="px-2.5 pb-2.5 md:px-[18px] md:pb-[18px]" data-input-mode="agent">
+        <div className="px-2.5 pb-2.5 md:px-[18px] md:pb-[18px]" data-input-mode="agent" data-session-id={sessionId}>
           <div
             className={cn(
               'rounded-[17px] border-[0.5px] border-border bg-background/70 backdrop-blur-sm transition-all duration-200',
@@ -3091,6 +3150,7 @@ export function AgentView({ sessionId, embedded = false }: AgentViewProps): Reac
               onRecall={handleRecallQueuedMessage}
               onRemove={handleRemoveQueuedMessage}
               onMove={handleMoveQueuedMessage}
+              onCreateSubSession={embedded || isLegacyTranscript || sessionMeta?.sourceDelegationId ? undefined : handleCreateSubSessionForView}
             />
 
             {/* Agent 建议提示 */}
@@ -3157,6 +3217,15 @@ export function AgentView({ sessionId, embedded = false }: AgentViewProps): Reac
         )}
         </div>
       </div>
+
+    {/* 手动创建协作子会话对话框（组件由并行子会话按契约提供） */}
+    <CreateSubSessionDialog
+      open={subSessionDialogOpen}
+      onOpenChange={setSubSessionDialogOpen}
+      parentSessionId={subSessionParentId || sessionId}
+      defaultTask={subSessionDefaultTask}
+      onCreated={handleSubSessionCreated}
+    />
 
     <Dialog open={todoDialogOpen} onOpenChange={setTodoDialogOpen}>
       <DialogContent className="max-w-lg">

@@ -58,6 +58,8 @@ interface ParallelChatMessagesProps {
   inlineEditingMessageId?: string | null
   /** 是否正在加载更多历史消息 */
   loadingMore?: boolean
+  /** 右键 assistant 气泡创建协作子会话（透传 ChatMessageItem） */
+  onCreateSubSession?: (task: string) => void
 }
 
 /** 空列占位 */
@@ -134,6 +136,8 @@ interface MessageColumnProps {
   onSubmitInlineEdit?: (message: ChatMessage, payload: InlineEditSubmitPayload) => Promise<void>
   onCancelInlineEdit?: () => void
   inlineEditingMessageId?: string | null
+  /** 右键 assistant 气泡创建协作子会话（透传 ChatMessageItem） */
+  onCreateSubSession?: (task: string) => void
   side: 'user' | 'assistant'
   /** streaming 相关 - 仅 assistant 列需要 */
   streaming?: boolean
@@ -152,6 +156,7 @@ function MessageColumn({
   onSubmitInlineEdit,
   onCancelInlineEdit,
   inlineEditingMessageId,
+  onCreateSubSession,
   side,
   streaming = false,
   streamingContent = '',
@@ -199,6 +204,7 @@ function MessageColumn({
             onCancelInlineEdit={onCancelInlineEdit}
             isInlineEditing={message.id === inlineEditingMessageId}
             isParallelMode
+            onCreateSubSession={onCreateSubSession}
           />
         ))}
         {/* assistant 列：流式生成 / 停止后等待磁盘消息的临时消息 */}
@@ -254,6 +260,7 @@ export function ParallelChatMessages({
   onCancelInlineEdit,
   inlineEditingMessageId,
   loadingMore = false,
+  onCreateSubSession,
 }: ParallelChatMessagesProps): React.ReactElement {
   // 分段消息
   const segments = useMemo(
@@ -300,6 +307,7 @@ export function ParallelChatMessages({
               onSubmitInlineEdit={onSubmitInlineEdit}
               onCancelInlineEdit={onCancelInlineEdit}
               inlineEditingMessageId={inlineEditingMessageId}
+              onCreateSubSession={onCreateSubSession}
               side="user"
             />
           </div>
@@ -321,6 +329,7 @@ export function ParallelChatMessages({
               onSubmitInlineEdit={onSubmitInlineEdit}
               onCancelInlineEdit={onCancelInlineEdit}
               inlineEditingMessageId={inlineEditingMessageId}
+              onCreateSubSession={onCreateSubSession}
               side="assistant"
               streaming={streaming}
               streamingContent={streamingContent}
@@ -369,6 +378,7 @@ export function ParallelChatMessages({
                   onSubmitInlineEdit={onSubmitInlineEdit}
                   onCancelInlineEdit={onCancelInlineEdit}
                   inlineEditingMessageId={inlineEditingMessageId}
+                  onCreateSubSession={onCreateSubSession}
                   side="user"
                 />
               </div>
@@ -392,6 +402,7 @@ export function ParallelChatMessages({
                   onSubmitInlineEdit={onSubmitInlineEdit}
                   onCancelInlineEdit={onCancelInlineEdit}
                   inlineEditingMessageId={inlineEditingMessageId}
+                  onCreateSubSession={onCreateSubSession}
                   side="assistant"
                   streaming={index === segments.length - 1 ? streaming : false}
                   streamingContent={index === segments.length - 1 ? streamingContent : ''}

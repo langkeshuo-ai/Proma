@@ -8,6 +8,7 @@
  */
 
 import { useEffect } from 'react'
+import { activitySessionMetaAtomFamily, updateActivitySessionMetaAtom } from '@/atoms/activity-atoms'
 import { unstable_batchedUpdates } from 'react-dom'
 import { useStore } from 'jotai'
 import {
@@ -783,7 +784,7 @@ export function useGlobalAgentListeners(): void {
           store.set(agentSidePanelOpenAtomFamily(upserted.parentSessionId), true)
           store.set(agentDiffPanelTabAtom, (previous) => {
             const next = new Map(previous)
-            next.set(upserted.parentSessionId!, getDelegationSidePanelTab())
+            next.set(upserted.parentSessionId!, getDelegationSidePanelTab(upserted.id))
             return next
           })
           // The UI has actively replaced the right observation slot with this child. Keep the
@@ -1236,6 +1237,29 @@ export function useGlobalAgentListeners(): void {
           })
           if (acceptedRunStart) promoteDelegatedSessionForRunStart(sessionId, runStartedEvent.startedAt)
           clearCompletionAttention(sessionId)
+        }
+
+        // 独立主会话交接：立即把新会话加入列表，并在来源会话中显示交接状态。
+        if (payload.kind === 'proma_event' && payload.event.type === 'session_handoff') {
+          const handoffEvent = payload.event
+          const handoffSession = handoffEvent.session
+          if (handoffSession) {
+            store.set(agentSessionsAtom, (prev) => upsertAgentSession(prev, handoffSession))
+          } else {
+            // 事件缺少会话快照时回退到主进程权威列表，避免新会话不出现在侧栏。
+            window.electronAPI.listAgentSessions()
+              .then((sessions) => store.set(agentSessionsAtom, (prev) => mergeFetchedAgentSessions(prev, sessions)))
+              .catch(console.error)
+          }
+          if (handoffEvent.status === 'failed') {
+            toast(`交接会话「${handoffEvent.title}」启动失败：${handoffEvent.error ?? '未知错误'}`, { duration: 6000 })
+          } else if (handoffEvent.status === 'created') {
+            toast(`已创建独立会话「${handoffEvent.title}」，等待用户打开确认。`, { duration: 4000 })
+          } else if (handoffEvent.status === 'running') {
+            toast(`已交接到独立会话「${handoffEvent.title}」，原会话暂停修改该任务。`, { duration: 4000 })
+          } else if (handoffEvent.status === 'completed') {
+            toast(`独立会话「${handoffEvent.title}」已完成首轮交接任务。`, { duration: 4000 })
+          }
         }
 
         // 自动任务会话被用户接管（毕业）：向用户提示，后续定时运行将新建独立会话
@@ -1782,7 +1806,7 @@ export function useGlobalAgentListeners(): void {
           const completionPresence = {
             activeSessionId: store.get(activeSessionIdAtom),
             selectedDelegationSessionId: completionParentSessionId
-              ? store.get(agentSideDelegationMapAtom).get(completionParentSessionId) ?? null
+              ? (store.get(agentSideDelegationMapAtom).get(completionParentSessionId) ?? []).at(-1) ?? null
               : null,
             activeSidePanelTab: completionParentSessionId
               ? store.get(agentDiffPanelTabAtom).get(completionParentSessionId)
@@ -2010,15 +2034,15 @@ export function useGlobalAgentListeners(): void {
     const cleanupTitleUpdated = window.electronAPI.onAgentTitleUpdated(({ sessionId, title }) => {
       // 先使用事件 payload 立即同步标签页，避免依赖会话列表旧快照比较。
       store.set(tabsAtom, (tabs) => updateTabTitle(tabs, sessionId, title))
-      const existing = store.get(agentSessionsAtom).find((session) => session.id === sessionId)
+      const existing = store.get(activitySessionMetaAtomFamily(sessionId))
       if (existing) {
         // 标题写入会更新 updatedAt；本地以当前时刻维持与后端一致的“最近会话”排序，
         // 不再为一行标题变化传输整个会话索引。
-        store.set(agentSessionsAtom, (prev) => upsertAgentSession(prev, {
+        store.set(updateActivitySessionMetaAtom, {
           ...existing,
           title,
           updatedAt: Date.now(),
-        }))
+        })
         return
       }
       // 外部桥接可能先发标题、后发 run-start；仅在本地未知该会话时走恢复性全量同步。

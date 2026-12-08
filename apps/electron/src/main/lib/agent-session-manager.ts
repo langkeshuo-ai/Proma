@@ -27,6 +27,7 @@ import {
   getProjectFilesPath,
   listAgentWorkspaces,
 } from './agent-workspace-manager'
+import { reconcileInterruptedHandoffs } from './agent-session-handoff'
 import { resolvePiThinkingLevel } from './agent-thinking-level'
 import { getSettings } from './settings-service'
 import type {
@@ -50,6 +51,7 @@ import { getConversationMessages } from './conversation-manager'
 import { convertLegacyMessage } from '@proma/session-core'
 import { assertEnabledModelForChannel } from './agent-model-selection'
 import { copyForkWorkspaceFiles } from './agent-fork-workspace-copy'
+import { clearAgentSessionDiagnostics } from './agent-context-diagnostics-registry'
 
 /**
  * 会话索引文件格式
@@ -284,13 +286,23 @@ function readIndex(): AgentSessionsIndex {
 }
 
 /**
+ * 索引实际落盘次数。仅用于回归测试断言「同一批操作只写一次盘」；生产代码不读取。
+ */
+let indexWriteCount = 0
+
+export function getAgentSessionsIndexWriteCountForTest(): number {
+  return indexWriteCount
+}
+
+/**
  * 写入会话索引文件
  */
 function writeIndex(index: AgentSessionsIndex): void {
   const indexPath = getAgentSessionsIndexPath()
 
   try {
-    writeJsonFileAtomic(indexPath, index)
+    writeJsonFileAtomic(indexPath, index, false, true)
+    indexWriteCount++
     cacheIndex(index)
   } catch (error) {
     console.error('[Agent 会话] 写入索引文件失败:', error)
@@ -405,6 +417,7 @@ export function createAgentSession(
   agentCwdMode?: AgentCwdMode,
   sessionWorkbenchLayout?: SessionWorkbenchLayout,
   isDraft?: boolean,
+  isSideChat?: boolean,
 ): AgentSessionMeta {
   const index = readIndex()
   const now = Date.now()
@@ -420,8 +433,9 @@ export function createAgentSession(
     workspaceId,
     agentCwdMode: workspaceId ? agentCwdMode ?? 'project' : undefined,
     sessionWorkbenchLayout: workspaceId ? sessionWorkbenchLayout ?? 'root' : undefined,
+    ...(isSideChat ? { isSideChat: true } : {}),
     // 仅由会话入口显式创建的临时输入会话设置；必须跨重启保留。
-    isDraft: isDraft || undefined,
+    isDraft: isDraft || isSideChat || undefined,
     // 新会话继承已持久化的全局思考偏好，之后仍可按会话单独调整。
     reasoningLevel: defaultThinkingLevel,
     createdAt: now,
@@ -472,28 +486,43 @@ export function getAgentSessionMessages(id: string): AgentMessage[] {
  * 追加一条消息到会话的 JSONL 文件
  */
 export function appendAgentMessage(id: string, message: AgentMessage): void {
-  // Late output from a stopped/deleted runtime must never recreate its JSONL file.
-  if (isAgentSessionDeleting(id) || !getAgentSessionMeta(id)) return
+  if (!appendAgentMessageLine(id, message)) return
+  touchAgentSession(id)
+}
+
+/**
+ * 只把一条 AgentMessage 追加到 JSONL，不碰索引。
+ *
+ * @returns 是否真的写入；会话正在删除或不存在时返回 false，避免晚到的输出重建 JSONL。
+ */
+function appendAgentMessageLine(id: string, message: AgentMessage): boolean {
+  if (isAgentSessionDeleting(id) || !getAgentSessionMeta(id)) return false
 
   const filePath = getAgentSessionMessagesPath(id)
 
   try {
-    const line = JSON.stringify(message) + '\n'
-    appendFileSync(filePath, line, 'utf-8')
-
-    // 追加消息时更新 updatedAt，若已归档则自动恢复活跃
-    const index = readIndex()
-    const idx = index.sessions.findIndex((s) => s.id === id)
-    if (idx !== -1) {
-      const session = index.sessions[idx]!
-      session.updatedAt = Date.now()
-      if (session.archived) session.archived = false
-      writeIndex(index)
-    }
+    appendFileSync(filePath, JSON.stringify(message) + '\n', 'utf-8')
+    return true
   } catch (error) {
     console.error(`[Agent 会话] 追加消息失败 (${id}):`, error)
     throw new Error('追加 Agent 消息失败')
   }
+}
+
+/**
+ * 刷新会话 updatedAt，若已归档则自动恢复活跃。
+ *
+ * 索引是整文件重写，所以批量追写消息的调用方应把多次 touch 合并成一次落盘（见 migrateChatToAgentSession）。
+ */
+function touchAgentSession(id: string): void {
+  const index = readIndex()
+  const idx = index.sessions.findIndex((s) => s.id === id)
+  if (idx === -1) return
+
+  const session = index.sessions[idx]!
+  session.updatedAt = Date.now()
+  if (session.archived) session.archived = false
+  writeIndex(index)
 }
 
 /** 单条 SDKMessage 序列化后最大长度（UTF-16 code units，超出则截断内容） */
@@ -610,7 +639,7 @@ export function getAgentSessionSDKMessages(id: string): SDKMessage[] {
  */
 export function updateAgentSessionMeta(
   id: string,
-  updates: Partial<Pick<AgentSessionMeta, 'title' | 'channelId' | 'modelId' | 'sdkSessionId' | 'piSessionFile' | 'piEntryBindings' | 'codexFastMode' | 'reasoningLevel' | 'openAIThinkingLevel' | 'workspaceId' | 'activeWorktree' | 'pinned' | 'starred' | 'archived' | 'isDraft' | 'attachedDirectories' | 'attachedFiles' | 'forkSourceDir' | 'explorationParentSessionId' | 'explorationSourceMessageId' | 'explorationSourceLabel' | 'explorationTitleInitializedAt' | 'stoppedByUser' | 'permissionMode' | 'completedButUnconfirmed' | 'sourceAutomationId' | 'automationGraduated' | 'parentSessionId' | 'rootSessionId' | 'sourceDelegationId' | 'delegationRole' | 'delegationStatus' | 'delegationDepth' | 'delegationGoal'>>,
+  updates: Partial<Pick<AgentSessionMeta, 'title' | 'channelId' | 'modelId' | 'sdkSessionId' | 'piSessionFile' | 'piEntryBindings' | 'codexFastMode' | 'reasoningLevel' | 'openAIThinkingLevel' | 'workspaceId' | 'activeWorktree' | 'pinned' | 'starred' | 'archived' | 'isDraft' | 'attachedDirectories' | 'attachedFiles' | 'forkSourceDir' | 'explorationParentSessionId' | 'explorationSourceMessageId' | 'explorationSourceLabel' | 'explorationTitleInitializedAt' | 'stoppedByUser' | 'permissionMode' | 'completedButUnconfirmed' | 'sourceAutomationId' | 'automationGraduated' | 'parentSessionId' | 'rootSessionId' | 'sourceDelegationId' | 'delegationRole' | 'delegationStatus' | 'delegationDepth' | 'delegationGoal' | 'handoffFromSessionId' | 'handoffId' | 'handoffStatus' | 'handoffTargetSessionId' | 'handoffGoal' | 'handoffDocumentPath' | 'handoffStartAttempted'>>,
 ): AgentSessionMeta {
   const index = readIndex()
   const idx = index.sessions.findIndex((s) => s.id === id)
@@ -626,17 +655,25 @@ export function updateAgentSessionMeta(
   // 非手动归档操作时，若会话已归档则自动恢复为活跃（仅更新 stoppedByUser 或 starred 不触发解归档）
   const isStoppedByUserOnly = updateKeys.every((key) => key === 'stoppedByUser')
   const autoUnarchive = existing.archived && !('archived' in updates) && !isStoppedByUserOnly && !isStarredOnly
+  const nextUpdatedAt = isStarredOnly ? existing.updatedAt : Date.now()
+  // 索引是整文件重写：值都没变、updatedAt 也不会前进（同一毫秒内的重复 touch）时，
+  // 落盘结果与当前文件完全一致，直接跳过，避免为一次空操作重写数 MB 的索引。
+  const unchangedValues = updateKeys.every((key) => existing[key as keyof AgentSessionMeta] === updates[key as keyof typeof updates])
+  if (unchangedValues && !autoUnarchive && nextUpdatedAt === existing.updatedAt) {
+    return existing
+  }
+
   const updated: AgentSessionMeta = {
     ...existing,
     ...updates,
     ...(autoUnarchive ? { archived: false } : {}),
-    updatedAt: isStarredOnly ? existing.updatedAt : Date.now(),
+    updatedAt: nextUpdatedAt,
   }
 
   index.sessions[idx] = updated
   writeIndex(index)
 
-  console.log(`[Agent 会话] 已更新会话: ${updated.title} (${updated.id})`)
+  console.log(`[Agent 会话] 已更新会话: ${updated.id}`)
   return updated
 }
 
@@ -681,6 +718,7 @@ export function deleteAgentSession(id: string): void {
     }
   }
 
+  clearAgentSessionDiagnostics(id)
   console.log(`[Agent 会话] 已删除会话: ${removed.title} (${removed.id})`)
 
 }
@@ -793,12 +831,14 @@ export function moveSessionToWorkspace(sessionId: string, targetWorkspaceId: str
       updatedAt: now,
     }
     index.sessions[i] = updated
-    writeIndex(index)
     movedCount++
     if (current.id === sessionId) {
       updatedRoot = updated
     }
   }
+
+  // 整个会话树合并成一次落盘：逐个子会话写盘会让索引被重写 N 次，且中途崩溃会留下半个已迁移的树。
+  if (movedCount > 0) writeIndex(index)
 
   console.log(`[Agent 会话] 已迁移会话及子会话到工作区: ${updatedRoot.title}（${movedCount} 个）→ ${targetWs.name}`)
   return updatedRoot
@@ -835,9 +875,10 @@ export function migrateChatToAgentSession(conversationId: string, agentSessionId
       model: cm.role === 'assistant' ? cm.model : undefined,
     }
 
-    appendAgentMessage(agentSessionId, agentMsg)
-    count++
+    // 整批只在末尾 touch 一次索引：逐条 touch 会让每条消息都整文件重写一遍索引。
+    if (appendAgentMessageLine(agentSessionId, agentMsg)) count++
   }
+  if (count > 0) touchAgentSession(agentSessionId)
 
   console.log(`[Agent 会话] 已迁移 ${count} 条消息到 Agent 会话 (${conversationId} → ${agentSessionId})`)
 }
@@ -1272,6 +1313,22 @@ export function markRunningDelegationsAsInterrupted(): number {
     console.log(`[Agent 会话] 启动收敛 ${count} 个遗留的运行中委派子会话为 interrupted`)
   }
 
+  return count
+}
+
+/**
+ * 启动时收敛遗留的独立会话交接状态。
+ *
+ * 交接目标无法跨进程续跑；running 或已尝试启动的 created 目标会被标记为 failed，
+ * 来源会话同步为目标的真实状态，避免来源永久停在 running。
+ */
+export function reconcileInterruptedHandoffsOnStartup(): number {
+  const index = readIndex()
+  const count = reconcileInterruptedHandoffs(index.sessions, Date.now())
+  if (count > 0) {
+    writeIndex(index)
+    console.log(`[Agent 会话] 启动收敛 ${count} 个遗留的独立会话交接状态`)
+  }
   return count
 }
 

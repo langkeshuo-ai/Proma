@@ -25,9 +25,6 @@ import { shortcutOverridesAtom, sendWithCmdEnterAtom } from '@/atoms/shortcut-at
 import { shortcutGuideOpenAtom } from '@/atoms/shortcut-guide'
 import {
   agentPendingPromptAtom,
-  agentSessionDraftHtmlAtom,
-  agentSessionDraftsAtom,
-  agentSessionDraftSyncVersionsAtom,
   agentSessionsAtom,
   currentAgentSessionIdAtom,
   agentChannelIdAtom,
@@ -41,15 +38,8 @@ import {
   currentSessionSidePanelOpenAtom,
   isWorkspaceComponentTab,
 } from '@/atoms/agent-atoms'
-import {
-  chatPendingMessageAtom,
-  conversationDraftsAtom,
-  conversationDraftSyncVersionsAtom,
-  conversationsAtom,
-  currentConversationIdAtom,
-  selectedModelAtom,
-} from '@/atoms/chat-atoms'
 import { activeViewAtom } from '@/atoms/active-view'
+import { createNewAgentTaskDraftId, newAgentTaskDraftAtom } from '@/atoms/draft-session-atoms'
 import { useCreateSession } from '@/hooks/useCreateSession'
 import { useShortcut } from '@/hooks/useShortcut'
 import { useCloseTab } from '@/hooks/useCloseTab'
@@ -58,14 +48,10 @@ import {
   updateShortcutOverrides,
 } from '@/lib/shortcut-registry'
 import { getFileParentPath } from '@/lib/file-utils'
+import { registerVoiceDictationListeners } from '@/lib/voice-dictation-listeners'
 import { isDelegationObservationVisible } from '@/lib/agent-session-list'
 import { getLastInteractedStopTarget, resolveStopGenerationTarget } from '@/lib/stop-generation-target'
 import { CLOSE_ACTIVE_RIGHT_WORKSPACE_TAB_EVENT } from '@/lib/right-workspace-events'
-import {
-  shouldFallbackVoiceDictationToActiveTab,
-  VOICE_DICTATION_CLEAR_PREVIEW_EVENT,
-  VOICE_DICTATION_PREVIEW_EVENT,
-} from '@/lib/voice-input-focus'
 
 /**
  * 快捷键初始化 + 全局 Handler 注册
@@ -73,7 +59,6 @@ import {
  * 挂载后从 settings 加载自定义配置，并注册所有应用级快捷键。
  */
 export function GlobalShortcuts(): null {
-  const [appMode, setAppMode] = useAtom(appModeAtom)
   const [settingsOpen, setSettingsOpen] = useAtom(settingsOpenAtom)
   const channelFormDirty = useAtomValue(channelFormDirtyAtom)
   const setSettingsCloseRequested = useSetAtom(settingsCloseRequestedAtom)
@@ -83,14 +68,19 @@ export function GlobalShortcuts(): null {
   const setShortcutOverrides = useSetAtom(shortcutOverridesAtom)
   const shortcutOverrides = useAtomValue(shortcutOverridesAtom)
   const setSendWithCmdEnter = useSetAtom(sendWithCmdEnterAtom)
-  const { createChat, createAgent } = useCreateSession()
+  const { createAgent } = useCreateSession()
+  const currentWorkspaceId = useAtomValue(currentAgentWorkspaceIdAtom)
+  const store = useStore()
 
   // Tab 管理（用于关闭标签页）
   const activeTabId = useAtomValue(activeTabIdAtom)
   const activeTab = useAtomValue(activeTabAtom)
   const activeAgentSidePanelTab = useAtomValue(agentDiffPanelTabAtom).get(activeTab?.type === 'agent' ? activeTab.sessionId : '')
   const activeAgentSessionId = activeTab?.type === 'agent' ? activeTab.sessionId : ''
-  const activeDelegationSessionId = useAtomValue(agentSideDelegationMapAtom).get(activeAgentSessionId) ?? null
+  const activeDelegationSessionIds = useAtomValue(agentSideDelegationMapAtom).get(activeAgentSessionId) ?? []
+  const activeDelegationSessionId = activeAgentSidePanelTab?.startsWith('delegation:')
+    ? activeAgentSidePanelTab.slice('delegation:'.length)
+    : activeDelegationSessionIds.at(-1) ?? null
   const activeAgentSidePanelSplit = useAtomValue(agentSidePanelSplitMapAtom).get(activeAgentSessionId) ?? null
   const isActiveAgentSidePanelOpen = useAtomValue(currentSessionSidePanelOpenAtom)
   const agentSessions = useAtomValue(agentSessionsAtom)
@@ -180,16 +170,22 @@ export function GlobalShortcuts(): null {
     useCallback(() => setSearchOpen(true), [setSearchOpen]),
   )
 
-  // Cmd+N → 新建对话/会话（根据当前模式）
+  // Cmd+N → 新建 Agent 任务，即使当前查看的是历史 Chat。
   useShortcut(
     'new-session',
     useCallback(() => {
-      if (appMode === 'agent') {
-        createAgent({ draft: true })
-      } else {
-        createChat({ draft: true })
-      }
-    }, [appMode, createAgent, createChat]),
+      const draft = { id: createNewAgentTaskDraftId(), workspaceId: currentWorkspaceId ?? undefined }
+      store.set(newAgentTaskDraftAtom, draft)
+      const result = openTab(store.get(tabsAtom), {
+        type: 'agent',
+        sessionId: draft.id,
+        title: '新建任务',
+      })
+      store.set(tabsAtom, result.tabs)
+      store.set(activeTabIdAtom, result.activeTabId)
+      store.set(appModeAtom, 'agent')
+      store.set(activeViewAtom, 'conversations')
+    }, [currentWorkspaceId, store]),
   )
 
   // Cmd+B → 切换侧边栏
@@ -201,13 +197,13 @@ export function GlobalShortcuts(): null {
     ),
   )
 
-  // Cmd+Shift+M → 切换模式
+  // Cmd+Shift+M → 仅切换当前聚焦的旁聊，不再切入全局 Chat。
   useShortcut(
     'toggle-mode',
-    useCallback(
-      () => setAppMode(appMode === 'chat' ? 'agent' : 'chat'),
-      [appMode, setAppMode],
-    ),
+    useCallback(() => {
+      const target = document.activeElement instanceof Element ? document.activeElement.closest('[data-side-chat-id]') : null
+      target?.dispatchEvent(new CustomEvent('proma:toggle-side-chat-mode', { bubbles: false }))
+    }, []),
   )
 
   // Cmd+K → 清除上下文（通过 CustomEvent 分发到 ChatInput）
@@ -257,145 +253,85 @@ export function GlobalShortcuts(): null {
 
   // ===== 快速任务窗口 → 创建会话并自动发送 =====
 
-  const store = useStore()
 
   useEffect(() => {
     const cleanup = window.electronAPI.onQuickTaskOpenSession(async (data) => {
       try {
-        // 切换到对应模式
-        store.set(appModeAtom, data.mode)
+        // 兼容旧窗口事件，但新任务一律进入 Agent。
+        store.set(appModeAtom, 'agent')
         store.set(activeViewAtom, 'conversations')
+        const channelId = store.get(agentChannelIdAtom) || undefined
+        const modelId = store.get(agentModelIdAtom) || undefined
+        const workspaceId = store.get(currentAgentWorkspaceIdAtom) || undefined
+        const meta = await window.electronAPI.createAgentSession(
+          undefined,
+          channelId,
+          workspaceId,
+          modelId,
+        )
+        store.set(agentSessionsAtom, (prev) => [meta, ...prev])
+        store.set(currentAgentSessionIdAtom, meta.id)
 
-        if (data.mode === 'agent') {
-          // Agent 模式：创建会话 + 保存附件到 session 目录
-          const channelId = store.get(agentChannelIdAtom) || undefined
-          const modelId = store.get(agentModelIdAtom) || undefined
-          const workspaceId = store.get(currentAgentWorkspaceIdAtom) || undefined
-          const meta = await window.electronAPI.createAgentSession(
-            undefined,
-            channelId,
-            workspaceId,
-            modelId,
-          )
-          // 更新 atom 状态
-          store.set(agentSessionsAtom, (prev) => [meta, ...prev])
-          store.set(currentAgentSessionIdAtom, meta.id)
-
-          // 处理附件：保存到 session 目录，构建 file references
-          let fileReferences = ''
-          const additionalDirectories = new Set<string>()
-          if (data.files && data.files.length > 0 && workspaceId) {
-            const workspaces = store.get(agentWorkspacesAtom)
-            const workspace = workspaces.find((w) => w.id === workspaceId)
-            if (workspace) {
-              try {
-                const allRefs: Array<{ filename: string; targetPath: string }> = []
-                for (const file of data.files) {
-                  if (!file.sourcePath) continue
-                  const attachedFiles = await window.electronAPI.attachFile({
-                    sessionId: meta.id,
-                    filePath: file.sourcePath,
-                  })
-                  store.set(agentAttachedFilesMapAtom, (prev) => {
-                    const map = new Map(prev)
-                    map.set(meta.id, attachedFiles)
-                    return map
-                  })
-                  allRefs.push({ filename: file.filename, targetPath: file.sourcePath })
-                  const parentPath = getFileParentPath(file.sourcePath)
-                  if (parentPath) additionalDirectories.add(parentPath)
-                }
-
-                const filesToSave = data.files.filter((f) => f.base64).map((f) => ({
-                  filename: f.filename,
-                  data: f.base64!,
-                }))
-                if (filesToSave.length > 0) {
-                  const saved = await window.electronAPI.saveFilesToAgentSession({
-                    workspaceSlug: workspace.slug,
-                    sessionId: meta.id,
-                    files: filesToSave,
-                  })
-                  allRefs.push(...saved)
-                }
-
-                if (allRefs.length > 0) {
-                  const refs = allRefs.map((f) => `- ${f.filename}: ${f.targetPath}`).join('\n')
-                  fileReferences = `<attached_files>\n${refs}\n</attached_files>\n\n`
-                }
-              } catch (error) {
-                console.error('[快速任务] 保存 Agent 附件失败:', error)
-              }
-            }
-          }
-
-          // 打开新标签页
-          const currentTabs = store.get(tabsAtom)
-          const result = openTab(currentTabs, {
-            type: 'agent',
-            sessionId: meta.id,
-            title: data.text.slice(0, 30),
-          })
-          store.set(tabsAtom, result.tabs)
-          store.set(activeTabIdAtom, result.activeTabId)
-
-          // 设置待发送消息（附件引用已内联到消息文本中）
-          store.set(agentPendingPromptAtom, {
-            sessionId: meta.id,
-            message: fileReferences + data.text,
-            ...(additionalDirectories.size > 0 && { additionalDirectories: Array.from(additionalDirectories) }),
-          })
-        } else {
-          // Chat 模式：创建对话 + 保存附件到磁盘
-          const chatModel = store.get(selectedModelAtom)
-          const meta = await window.electronAPI.createConversation(
-            undefined,
-            chatModel?.modelId,
-            chatModel?.channelId,
-          )
-          // 更新 atom 状态
-          store.set(conversationsAtom, (prev) => [meta, ...prev])
-          store.set(currentConversationIdAtom, meta.id)
-
-          // 处理附件：保存到磁盘，收集 FileAttachment[]
-          const savedAttachments: import('@proma/shared').FileAttachment[] = []
-          if (data.files && data.files.length > 0) {
-            for (const file of data.files) {
-              if (!file.base64) {
-                console.warn('[快速任务] Chat 附件缺少 base64，已跳过:', file.filename)
-                continue
-              }
-              try {
-                const result = await window.electronAPI.saveAttachment({
-                  conversationId: meta.id,
-                  filename: file.filename,
-                  mediaType: file.mediaType,
-                  data: file.base64,
+        // 保留路径附件、内联附件及额外目录授权的原有处理。
+        let fileReferences = ''
+        const additionalDirectories = new Set<string>()
+        if (data.files && data.files.length > 0 && workspaceId) {
+          const workspaces = store.get(agentWorkspacesAtom)
+          const workspace = workspaces.find((w) => w.id === workspaceId)
+          if (workspace) {
+            try {
+              const allRefs: Array<{ filename: string; targetPath: string }> = []
+              for (const file of data.files) {
+                if (!file.sourcePath) continue
+                const attachedFiles = await window.electronAPI.attachFile({
+                  sessionId: meta.id,
+                  filePath: file.sourcePath,
                 })
-                savedAttachments.push(result.attachment)
-              } catch (error) {
-                console.error('[快速任务] 保存 Chat 附件失败:', error)
+                store.set(agentAttachedFilesMapAtom, (prev) => {
+                  const map = new Map(prev)
+                  map.set(meta.id, attachedFiles)
+                  return map
+                })
+                allRefs.push({ filename: file.filename, targetPath: file.sourcePath })
+                const parentPath = getFileParentPath(file.sourcePath)
+                if (parentPath) additionalDirectories.add(parentPath)
               }
+
+              const filesToSave = data.files.filter((f) => f.base64).map((f) => ({
+                filename: f.filename,
+                data: f.base64!,
+              }))
+              if (filesToSave.length > 0) {
+                const saved = await window.electronAPI.saveFilesToAgentSession({
+                  workspaceSlug: workspace.slug,
+                  sessionId: meta.id,
+                  files: filesToSave,
+                })
+                allRefs.push(...saved)
+              }
+
+              if (allRefs.length > 0) {
+                const refs = allRefs.map((f) => `- ${f.filename}: ${f.targetPath}`).join('\n')
+                fileReferences = `<attached_files>\n${refs}\n</attached_files>\n\n`
+              }
+            } catch (error) {
+              console.error('[快速任务] 保存 Agent 附件失败:', error)
             }
           }
-
-          // 打开新标签页
-          const currentTabs = store.get(tabsAtom)
-          const tabResult = openTab(currentTabs, {
-            type: 'chat',
-            sessionId: meta.id,
-            title: data.text.slice(0, 30),
-          })
-          store.set(tabsAtom, tabResult.tabs)
-          store.set(activeTabIdAtom, tabResult.activeTabId)
-
-          // 设置待发送消息（含已保存的附件）
-          store.set(chatPendingMessageAtom, {
-            conversationId: meta.id,
-            message: data.text,
-            attachments: savedAttachments.length > 0 ? savedAttachments : undefined,
-          })
         }
+
+        const result = openTab(store.get(tabsAtom), {
+          type: 'agent',
+          sessionId: meta.id,
+          title: data.text.slice(0, 30),
+        })
+        store.set(tabsAtom, result.tabs)
+        store.set(activeTabIdAtom, result.activeTabId)
+        store.set(agentPendingPromptAtom, {
+          sessionId: meta.id,
+          message: fileReferences + data.text,
+          ...(additionalDirectories.size > 0 && { additionalDirectories: Array.from(additionalDirectories) }),
+        })
       } catch (error) {
         console.error('[快速任务] 创建会话失败:', error)
       }
@@ -405,113 +341,7 @@ export function GlobalShortcuts(): null {
 
   // ===== 语音输入 → 写入当前 Proma 输入框 =====
 
-  useEffect(() => {
-    const cleanupPreview = window.electronAPI.onVoiceDictationPreviewText((data) => {
-      if (!data.text.trim()) return
-      window.dispatchEvent(new CustomEvent(VOICE_DICTATION_PREVIEW_EVENT, { detail: data }))
-    })
-    const cleanupClearPreview = window.electronAPI.onVoiceDictationClearPreviewText((data) => {
-      window.dispatchEvent(new CustomEvent(VOICE_DICTATION_CLEAR_PREVIEW_EVENT, { detail: data }))
-    })
-    const cleanup = window.electronAPI.onVoiceDictationInsertText((data) => {
-      const acknowledgeDelivery = (delivered: boolean): void => {
-        window.electronAPI.acknowledgeVoiceDictationTextDelivery({
-          sessionId: data.sessionId,
-          delivered,
-        })
-      }
-      const trimmed = data.text.trim()
-      if (!trimmed) {
-        acknowledgeDelivery(false)
-        return
-      }
-
-      const insertedAtCursor = !window.dispatchEvent(new CustomEvent('proma:insert-voice-dictation-text', {
-        cancelable: true,
-        detail: { ...data, text: trimmed },
-      }))
-      if (insertedAtCursor) {
-        acknowledgeDelivery(true)
-        window.dispatchEvent(new CustomEvent('proma:focus-input'))
-        return
-      }
-
-      if (!shouldFallbackVoiceDictationToActiveTab(data.targetInputId)) {
-        console.warn('[语音输入] 冻结的输入目标已不可用，已丢弃听写结果:', data.targetInputId)
-        acknowledgeDelivery(false)
-        return
-      }
-
-      const tabs = store.get(tabsAtom)
-      const activeTabId = store.get(activeTabIdAtom)
-      const activeTab = tabs.find((tab) => tab.id === activeTabId)
-      const currentMode = store.get(appModeAtom)
-      const fallbackTarget =
-        currentMode === 'agent'
-          ? { type: 'agent' as const, sessionId: store.get(currentAgentSessionIdAtom) }
-          : { type: 'chat' as const, sessionId: store.get(currentConversationIdAtom) }
-      const target = activeTab ?? fallbackTarget
-
-      if (!target.sessionId) {
-        acknowledgeDelivery(false)
-        return
-      }
-
-      store.set(activeViewAtom, 'conversations')
-
-      if (target.type === 'agent' || target.type === 'preview') {
-        const sessionId = target.sessionId
-        store.set(appModeAtom, 'agent')
-        store.set(currentAgentSessionIdAtom, sessionId)
-        store.set(agentSessionDraftsAtom, (prev) => {
-          const map = new Map(prev)
-          const current = map.get(sessionId) ?? ''
-          map.set(sessionId, current ? `${current}\n${trimmed}` : trimmed)
-          return map
-        })
-        store.set(agentSessionDraftHtmlAtom, (prev) => {
-          const map = new Map(prev)
-          map.delete(sessionId)
-          return map
-        })
-        store.set(agentSessionDraftSyncVersionsAtom, (prev) => {
-          const map = new Map(prev)
-          map.set(sessionId, (map.get(sessionId) ?? 0) + 1)
-          return map
-        })
-        window.dispatchEvent(new CustomEvent('proma:focus-input'))
-        acknowledgeDelivery(true)
-        return
-      }
-
-      if (target.type === 'chat') {
-        const conversationId = target.sessionId
-        store.set(appModeAtom, 'chat')
-        store.set(currentConversationIdAtom, conversationId)
-        store.set(conversationDraftsAtom, (prev) => {
-          const map = new Map(prev)
-          const current = map.get(conversationId) ?? ''
-          map.set(conversationId, current ? `${current}\n${trimmed}` : trimmed)
-          return map
-        })
-        store.set(conversationDraftSyncVersionsAtom, (prev) => {
-          const map = new Map(prev)
-          map.set(conversationId, (map.get(conversationId) ?? 0) + 1)
-          return map
-        })
-        window.dispatchEvent(new CustomEvent('proma:focus-input'))
-        acknowledgeDelivery(true)
-        return
-      }
-
-      acknowledgeDelivery(false)
-    })
-    return () => {
-      cleanupPreview()
-      cleanupClearPreview()
-      cleanup()
-    }
-  }, [store])
+  useEffect(() => registerVoiceDictationListeners(store), [store])
 
   // ===== 菜单栏 → 打开 / 创建会话 =====
 
@@ -547,20 +377,16 @@ export function GlobalShortcuts(): null {
       }
     })
 
-    const cleanupCreate = window.electronAPI.onTrayCreateSession(async (data) => {
-      store.set(appModeAtom, data.mode)
+    const cleanupCreate = window.electronAPI.onTrayCreateSession(async () => {
+      store.set(appModeAtom, 'agent')
       store.set(activeViewAtom, 'conversations')
-      if (data.mode === 'agent') {
-        await createAgent()
-      } else {
-        await createChat()
-      }
+      await createAgent()
     })
 
     return () => {
       cleanupOpen()
       cleanupCreate()
     }
-  }, [store, createAgent, createChat])
+  }, [store, createAgent])
   return null
 }

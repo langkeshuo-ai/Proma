@@ -7,7 +7,7 @@
 
 import * as React from 'react'
 import { useAtom, useAtomValue, useSetAtom } from 'jotai'
-import { Plus, Trash2, Star, X } from 'lucide-react'
+import { Plus, Sparkles, Tags, Star, X } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Textarea } from '@/components/ui/textarea'
@@ -26,7 +26,11 @@ import type { SystemPrompt, SystemPromptCreateInput, SystemPromptUpdateInput } f
 /** 防抖保存延迟 (ms) */
 const DEBOUNCE_DELAY = 500
 
-export function PromptEditorSidebar(): React.ReactElement {
+interface PromptEditorSidebarProps {
+  conversationId: string
+}
+
+export function PromptEditorSidebar({ conversationId }: PromptEditorSidebarProps): React.ReactElement {
   const [config, setConfig] = useAtom(promptConfigAtom)
   const [selectedId, setSelectedId] = useAtom(selectedPromptIdAtom)
   const defaultPromptId = useAtomValue(defaultPromptIdAtom)
@@ -34,7 +38,9 @@ export function PromptEditorSidebar(): React.ReactElement {
 
   const [editName, setEditName] = React.useState('')
   const [editContent, setEditContent] = React.useState('')
+  const [editGroup, setEditGroup] = React.useState('')
   const [hoveredId, setHoveredId] = React.useState<string | null>(null)
+  const [busyAction, setBusyAction] = React.useState<'organize' | 'group' | null>(null)
 
   const debounceRef = React.useRef<ReturnType<typeof setTimeout> | null>(null)
 
@@ -48,6 +54,7 @@ export function PromptEditorSidebar(): React.ReactElement {
     if (selectedPrompt) {
       setEditName(selectedPrompt.name)
       setEditContent(selectedPrompt.content)
+      setEditGroup(selectedPrompt.group ?? '')
     }
   }, [selectedPrompt])
 
@@ -66,23 +73,6 @@ export function PromptEditorSidebar(): React.ReactElement {
       setSelectedId(created.id)
     } catch (error) {
       console.error('[提示词侧栏] 创建失败:', error)
-    }
-  }
-
-  /** 删除提示词 */
-  const handleDelete = async (id: string): Promise<void> => {
-    try {
-      await window.electronAPI.deleteSystemPrompt(id)
-      setConfig((prev) => {
-        const newPrompts = prev.prompts.filter((p) => p.id !== id)
-        const newDefaultId = prev.defaultPromptId === id ? 'builtin-default' : prev.defaultPromptId
-        return { ...prev, prompts: newPrompts, defaultPromptId: newDefaultId }
-      })
-      if (selectedId === id) {
-        setSelectedId('builtin-default')
-      }
-    } catch (error) {
-      console.error('[提示词侧栏] 删除失败:', error)
     }
   }
 
@@ -131,6 +121,62 @@ export function PromptEditorSidebar(): React.ReactElement {
     }
   }
 
+  /** 分组变更 */
+  const handleGroupChange = (value: string): void => {
+    setEditGroup(value)
+    if (selectedPrompt && !selectedPrompt.isBuiltin) debounceSave(selectedPrompt.id, { group: value })
+  }
+
+  /** 读取当前会话的受限文本上下文。 */
+  const readConversationContext = async (): Promise<string> => {
+    const messages = await window.electronAPI.getConversationMessages(conversationId)
+    return messages.slice(-12).map((message) => `${message.role}: ${message.content}`).join('\n\n').slice(-16000)
+  }
+
+  const handleOrganize = async (): Promise<void> => {
+    if (!selectedPrompt || selectedPrompt.isBuiltin || !editContent.trim()) return
+    setBusyAction('organize')
+    try {
+      const result = await window.electronAPI.assistPrompt({
+        parentSessionId: conversationId,
+        mode: 'organize',
+        content: editContent,
+        conversationContext: await readConversationContext(),
+      })
+      if (result.content) {
+        setEditContent(result.content)
+        debounceSave(selectedPrompt.id, { content: result.content })
+      }
+    } catch (error) {
+      console.error('[提示词侧栏] 整理失败:', error)
+    } finally {
+      setBusyAction(null)
+    }
+  }
+
+  const handleGroup = async (): Promise<void> => {
+    setBusyAction('group')
+    try {
+      const result = await window.electronAPI.assistPrompt({
+        parentSessionId: conversationId,
+        mode: 'group',
+        conversationContext: await readConversationContext(),
+      })
+      const groups = new Map((result.groups ?? []).map((item) => [item.promptId, item.group]))
+      setConfig((prev) => ({
+        ...prev,
+        prompts: prev.prompts.map((prompt) => {
+          const group = groups.get(prompt.id)
+          return group ? { ...prompt, group } : prompt
+        }),
+      }))
+    } catch (error) {
+      console.error('[提示词侧栏] 智能分组失败:', error)
+    } finally {
+      setBusyAction(null)
+    }
+  }
+
   /** 更新追加设置 */
   const handleAppendChange = async (enabled: boolean): Promise<void> => {
     try {
@@ -145,8 +191,14 @@ export function PromptEditorSidebar(): React.ReactElement {
     <div className="flex flex-col h-full bg-background">
       {/* 头部 */}
       <div className="flex items-center justify-between h-12 px-3 border-b shrink-0">
-        <span className="text-sm font-medium">提示词</span>
+        <span className="text-sm font-medium">提示词资产</span>
         <div className="flex items-center gap-1">
+          <Button variant="ghost" size="icon" className="h-7 w-7" onClick={handleOrganize} disabled={busyAction !== null || !selectedPrompt || selectedPrompt.isBuiltin} title="整理提示词">
+            <Sparkles className={cn('size-4', busyAction === 'organize' && 'animate-pulse')} />
+          </Button>
+          <Button variant="ghost" size="icon" className="h-7 w-7" onClick={handleGroup} disabled={busyAction !== null} title="智能分组">
+            <Tags className={cn('size-4', busyAction === 'group' && 'animate-pulse')} />
+          </Button>
           <Button variant="ghost" size="icon" className="h-7 w-7" onClick={handleCreate} title="新建提示词">
             <Plus className="size-4" />
           </Button>
@@ -167,7 +219,6 @@ export function PromptEditorSidebar(): React.ReactElement {
               isDefault={prompt.id === defaultPromptId}
               isHovered={prompt.id === hoveredId}
               onSelect={(id) => setSelectedId(id)}
-              onDelete={handleDelete}
               onSetDefault={handleSetDefault}
               onHoverChange={setHoveredId}
             />
@@ -188,6 +239,17 @@ export function PromptEditorSidebar(): React.ReactElement {
               readOnly={selectedPrompt.isBuiltin}
               className={cn('h-8 text-sm', selectedPrompt.isBuiltin && 'opacity-60 cursor-not-allowed')}
               maxLength={50}
+            />
+          </div>
+          <div>
+            <label className="text-xs font-medium text-muted-foreground mb-1.5 block">分组</label>
+            <Input
+              value={editGroup}
+              onChange={(e) => handleGroupChange(e.target.value)}
+              readOnly={selectedPrompt.isBuiltin}
+              className={cn('h-8 text-sm', selectedPrompt.isBuiltin && 'opacity-60 cursor-not-allowed')}
+              maxLength={80}
+              placeholder="未分组"
             />
           </div>
           <div className="flex-1 min-h-0 flex flex-col">
@@ -227,7 +289,6 @@ interface SidebarPromptItemProps {
   isDefault: boolean
   isHovered: boolean
   onSelect: (id: string) => void
-  onDelete: (id: string) => void
   onSetDefault: (id: string) => void
   onHoverChange: (id: string | null) => void
 }
@@ -238,7 +299,6 @@ function SidebarPromptItem({
   isDefault,
   isHovered,
   onSelect,
-  onDelete,
   onSetDefault,
   onHoverChange,
 }: SidebarPromptItemProps): React.ReactElement {
@@ -282,20 +342,7 @@ function SidebarPromptItem({
             <Star className="size-3 text-muted-foreground" />
           </Button>
         )}
-        {!prompt.isBuiltin && (
-          <Button
-            variant="ghost"
-            size="icon"
-            className="h-5 w-5 text-muted-foreground hover:text-destructive"
-            onClick={(e) => {
-              e.stopPropagation()
-              onDelete(prompt.id)
-            }}
-            title="删除"
-          >
-            <Trash2 className="size-3" />
-          </Button>
-        )}
+
       </div>
     </div>
   )

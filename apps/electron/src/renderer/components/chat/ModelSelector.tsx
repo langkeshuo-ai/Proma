@@ -36,6 +36,8 @@ import { cn } from '@/lib/utils'
 import type { Channel, ModelOption, ProviderType } from '@proma/shared'
 import { ChannelPlanQuotaBadge } from './ChannelPlanQuotaBadge'
 import { getModelSelectorOptionVisualState } from './model-selector-visual-state'
+import { ThinkingLevelSwitcher } from './ThinkingLevelSwitcher'
+import type { AgentThinkingLevel, ReasoningCapability } from '@proma/shared'
 
 /** 渠道标题与模型项共享的三列栅格，确保左右边距和文字起点一致。 */
 const MODEL_SELECTOR_ROW_LAYOUT =
@@ -118,6 +120,14 @@ interface ModelSelectorProps {
   excludedProviders?: readonly ProviderType[]
   /** 是否使用全局 modelSelectorOpenAtom 控制打开状态（用于外部拉起，如错误提示按钮） */
   useSharedOpenState?: boolean
+  /** 当前模型的思考能力；传入后在同一 Popover 内显示思考程度。 */
+  reasoningCapability?: ReasoningCapability
+  /** 当前思考档位。 */
+  thinkingLevel?: AgentThinkingLevel
+  /** 思考档位变化回调。 */
+  onThinkingLevelChange?: (level: AgentThinkingLevel) => void
+  /** 思考设置是否暂时不可操作。 */
+  thinkingDisabled?: boolean
 }
 
 export function ModelSelector({
@@ -128,6 +138,10 @@ export function ModelSelector({
   showChannelInTrigger = false,
   excludedProviders,
   useSharedOpenState = false,
+  reasoningCapability,
+  thinkingLevel,
+  onThinkingLevelChange,
+  thinkingDisabled = false,
 }: ModelSelectorProps = {}): React.ReactElement {
   const [conversationModel, setConversationModel] = useConversationModelOptional()
   const conversationId = useConversationIdOptional()
@@ -214,16 +228,15 @@ export function ModelSelector({
     ) ?? null
   }, [selectedModel, modelOptions])
 
-  // 保持上次有效的模型信息，避免渠道未加载时闪烁"选择模型"
-  const stableModelInfoRef = React.useRef(currentModelInfo)
-  if (currentModelInfo) stableModelInfoRef.current = currentModelInfo
-  const displayModelInfo = currentModelInfo ?? stableModelInfoRef.current
+  const displayLabel = currentModelInfo
+    ? (showChannelInTrigger ? `${currentModelInfo.channelName} · ${currentModelInfo.modelName}` : currentModelInfo.modelName)
+    : !channelsLoaded && selectedModel ? selectedModel.modelId : '选择模型'
 
   // Tooltip 必须始终保持 controlled 或 uncontrolled 之一。此前在 Popover 打开时传 false、关闭时传
   // undefined，Radix 会发出 controlled/uncontrolled 告警，且与模型 Popover 的 trigger 竞争焦点。
   React.useEffect(() => {
-    if (open || !displayModelInfo) setTooltipOpen(false)
-  }, [displayModelInfo, open])
+    if (open || !currentModelInfo) setTooltipOpen(false)
+  }, [currentModelInfo, open])
 
   /** 选择模型并持久化到当前对话 */
   const handleSelect = (option: ModelOption): void => {
@@ -272,49 +285,45 @@ export function ModelSelector({
 
   if (channelsLoaded && modelOptions.length === 0) {
     return (
-      <div className="flex items-center gap-1.5 text-xs text-muted-foreground px-2 py-1">
-        <Cpu className="size-3.5" />
-        <span>暂无可用模型</span>
+      <div className="flex min-w-0 items-center gap-1.5 px-2 py-1 text-xs text-muted-foreground" title="暂无可用模型">
+        <Cpu className="size-3.5 shrink-0" aria-hidden="true" />
+        <span className="truncate">暂无可用模型</span>
       </div>
     )
   }
 
   return (
     <Popover open={open} onOpenChange={setOpen}>
-      {/* 触发按钮 */}
       <Tooltip
         open={tooltipOpen}
-        onOpenChange={(nextOpen) => setTooltipOpen(nextOpen && !open && Boolean(displayModelInfo))}
+        onOpenChange={(nextOpen) => setTooltipOpen(nextOpen && !open && Boolean(currentModelInfo))}
       >
         <TooltipTrigger asChild>
           <PopoverTrigger asChild>
             <button
               type="button"
+              aria-label={displayLabel === '选择模型' ? displayLabel : `选择模型：${displayLabel}`}
               className={cn(
-                'model-selector-trigger flex items-center gap-1.5 rounded-md px-2 text-xs text-muted-foreground transition-colors',
+                'model-selector-trigger flex min-w-[56px] max-w-full items-center gap-1.5 rounded-md px-2 text-xs text-muted-foreground transition-colors',
                 'hover:bg-accent hover:text-foreground focus:outline-none focus-visible:bg-accent focus-visible:text-foreground',
                 inputToolbarControlHeightClass,
               )}
             >
-              {displayModelInfo ? (
+              {currentModelInfo ? (
                 <img
-                  src={getModelLogo(displayModelInfo.modelId, displayModelInfo.provider)}
-                  alt={displayModelInfo.modelName}
-                  className="size-4 rounded object-cover"
+                  src={getModelLogo(currentModelInfo.modelId, currentModelInfo.provider)}
+                  alt=""
+                  className="size-4 shrink-0 rounded object-cover"
                 />
               ) : (
-                <Cpu className="size-3.5" />
+                <Cpu className="size-4 shrink-0" aria-hidden="true" />
               )}
-              <span className="max-w-[200px] truncate">
-                {displayModelInfo
-                  ? (showChannelInTrigger ? `${displayModelInfo.channelName} · ${displayModelInfo.modelName}` : displayModelInfo.modelName)
-                  : '选择模型'}
-              </span>
-              <ChevronDown className="size-3" />
+              <span className="min-w-0 max-w-[200px] flex-1 truncate text-left">{displayLabel}</span>
+              <ChevronDown className="size-3 shrink-0" aria-hidden="true" />
             </button>
           </PopoverTrigger>
         </TooltipTrigger>
-        <TooltipContent side="top">渠道：{displayModelInfo?.channelName}</TooltipContent>
+        <TooltipContent side="top">{currentModelInfo?.channelName} · {currentModelInfo?.modelName}</TooltipContent>
       </Tooltip>
 
       {/* 模型选择 Popover — 锚定触发按钮，向上展开（end 对齐，内容向左上延伸）。
@@ -324,7 +333,7 @@ export function ModelSelector({
         align="end"
         sideOffset={8}
         collisionPadding={12}
-        className="w-[min(400px,calc(100vw-24px))] p-0"
+        className="max-h-[var(--radix-popover-content-available-height)] w-[min(400px,calc(100vw-24px))] overflow-y-auto p-0"
         aria-label="选择模型"
       >
         {/* 搜索栏 */}
@@ -336,7 +345,7 @@ export function ModelSelector({
             onChange={(e) => setSearch(e.target.value)}
             onKeyDown={handleSearchKeyDown}
             placeholder="搜索模型..."
-            className="flex-1 bg-transparent text-sm outline-none placeholder:text-muted-foreground/50"
+            className="min-w-0 flex-1 bg-transparent text-sm outline-none placeholder:text-muted-foreground/50"
             autoFocus
           />
         </div>
@@ -422,6 +431,15 @@ export function ModelSelector({
             })()
           )}
         </div>
+        {reasoningCapability && thinkingLevel && onThinkingLevelChange && (
+          <ThinkingLevelSwitcher
+            capability={reasoningCapability}
+            level={thinkingLevel}
+            onChange={onThinkingLevelChange}
+            disabled={thinkingDisabled}
+            embedded
+          />
+        )}
       </PopoverContent>
     </Popover>
   )

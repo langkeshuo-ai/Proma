@@ -797,13 +797,12 @@ export function getWorkspaceCapabilities(workspaceSlug: string): WorkspaceCapabi
     name,
     enabled: entry.enabled,
     type: entry.type,
-    // Do not cross the IPC boundary with the server-provided diagnostic message:
-    // it may contain endpoint details. The success bit and timestamp are enough
-    // for catalog status and # MCP eligibility.
+    // 仅传递 validator 生成的非敏感诊断；不把服务器原始响应或凭据带过 IPC。
     ...(entry.lastTestResult ? {
       lastTestResult: {
         success: entry.lastTestResult.success,
         timestamp: entry.lastTestResult.timestamp,
+        ...(entry.lastTestResult.diagnostic ? { diagnostic: entry.lastTestResult.diagnostic } : {}),
       },
     } : {}),
   }))

@@ -117,23 +117,23 @@ export function useGlobalChatListeners(): void {
         const titleInput = pendingTitles.get(event.conversationId)
         if (titleInput) {
           pendingTitles.delete(event.conversationId)
-          console.log('[GlobalChatListeners] 开始生成标题:', titleInput)
+          console.log('[GlobalChatListeners] 开始生成标题')
           window.electronAPI.generateTitle(titleInput).then((title) => {
-            console.log('[GlobalChatListeners] 标题生成结果:', title)
+            console.log('[GlobalChatListeners] 标题生成完成')
             if (!title) return
             window.electronAPI
               .updateConversationTitle(event.conversationId, title)
               .then((updated) => {
-                console.log('[GlobalChatListeners] 标题更新成功:', updated.title)
+                console.log('[GlobalChatListeners] 标题更新成功')
                 store.set(conversationsAtom, (prev) =>
                   prev.map((c) => (c.id === updated.id ? updated : c))
                 )
                 // 同步更新标签页标题
                 store.set(tabsAtom, (prev) => updateTabTitle(prev, event.conversationId, title))
               })
-              .catch(console.error)
-          }).catch((error) => {
-            console.error('[GlobalChatListeners] 标题生成失败:', error)
+              .catch(() => console.error('[GlobalChatListeners] 标题更新失败'))
+          }).catch(() => {
+            console.error('[GlobalChatListeners] 标题生成失败')
           })
         }
       }

@@ -37,6 +37,30 @@ export function resolveModelByIndex(channel: Channel, index: number): ChannelMod
   return models[index - 1]
 }
 
+/** /model 业务决策，卡片/文本与绑定持久化仍由平台负责。 */
+export type BridgeModelCommand =
+  | { kind: 'error'; message: string }
+  | { kind: 'channels'; channels: Channel[] }
+  | { kind: 'models'; channel: Channel; channelIndex: number; models: ChannelModel[] }
+  | { kind: 'switch'; channel: Channel; model: ChannelModel }
+
+export function resolveBridgeModelCommand(arg: string): BridgeModelCommand {
+  const channels = listSwitchableChannels()
+  if (channels.length === 0) {
+    return { kind: 'error', message: '暂无可用渠道。请先在 Proma 设置中配置并启用渠道（需填入 API Key 且至少启用一个模型）。' }
+  }
+  const parts = arg.split(/\s+/).filter(Boolean)
+  if (parts.length === 0) return { kind: 'channels', channels }
+  const channelIndex = Number(parts[0])
+  const channel = resolveChannelByIndex(channelIndex)
+  if (!channel) return { kind: 'error', message: `未找到渠道 "${parts[0]}"。使用 /model 查看可用渠道。` }
+  const models = getEnabledModels(channel)
+  if (parts.length === 1) return { kind: 'models', channel, channelIndex, models }
+  const model = resolveModelByIndex(channel, Number(parts[1]))
+  if (!model) return { kind: 'error', message: `未找到模型 "${parts[1]}"。使用 /model ${channelIndex} 查看该渠道的模型。` }
+  return { kind: 'switch', channel, model }
+}
+
 /** 解析当前绑定的渠道/模型展示信息，供 /now 使用 */
 export interface BindingModelDescription {
   /** 渠道展示名（解析失败时为 channelId 原值或「未设置」） */

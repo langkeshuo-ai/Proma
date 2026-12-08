@@ -15,9 +15,13 @@ import { getEffectiveProxyUrl } from './proxy-settings-service'
 import { Client } from '@modelcontextprotocol/sdk/client/index.js'
 import { StdioClientTransport } from '@modelcontextprotocol/sdk/client/stdio.js'
 import { SSEClientTransport } from '@modelcontextprotocol/sdk/client/sse.js'
-import { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/streamableHttp.js'
-import { normalizeMcpTransportType } from '@proma/shared'
-import type { McpServerEntry } from '@proma/shared'
+import { StreamableHTTPClientTransport, StreamableHTTPError } from '@modelcontextprotocol/sdk/client/streamableHttp.js'
+import {
+  classifyMcpFailure,
+  createMcpConnectedDiagnostic,
+  normalizeMcpTransportType,
+} from '@proma/shared'
+import type { McpHealthDiagnostic, McpServerEntry } from '@proma/shared'
 import { getMcpApiKeyEnvironment, getMcpOAuthHeaders } from './mcp-oauth-service'
 
 /**
@@ -28,10 +32,30 @@ export interface McpValidationResult {
   name: string
   /** 是否验证通过 */
   valid: boolean
-  /** 成功或失败的可读结果 */
+  /** 成功或失败的安全可读结果 */
   message?: string
-  /** 失败原因（如果 valid 为 false） */
+  /** 失败原因（兼容旧调用方；只包含安全摘要） */
   reason?: string
+  /** 统一的非敏感健康诊断 */
+  diagnostic: McpHealthDiagnostic
+}
+
+function getHttpStatus(error: unknown): number | undefined {
+  if (error instanceof StreamableHTTPError) return error.code
+  if (!error || typeof error !== 'object') return undefined
+  const status = (error as { status?: unknown; statusCode?: unknown }).status
+    ?? (error as { statusCode?: unknown }).statusCode
+  return typeof status === 'number' && Number.isInteger(status) ? status : undefined
+}
+
+function failureResult(name: string, diagnostic: McpHealthDiagnostic): McpValidationResult {
+  return {
+    name,
+    valid: false,
+    reason: diagnostic.message,
+    message: diagnostic.message,
+    diagnostic,
+  }
 }
 
 /**
@@ -49,22 +73,25 @@ export async function validateMcpServer(
   const type = normalizeMcpTransportType((entry as { type?: unknown }).type)
 
   if (!type) {
-    return { name, valid: false, reason: `未知的传输类型: ${String((entry as { type?: unknown }).type)}` }
+    return failureResult(name, classifyMcpFailure({ stage: 'configuration', message: '未知的 MCP 传输类型' }))
   }
 
   if (type === 'stdio' && (!entry.command || !(await isCommandAvailable(entry.command)))) {
-    return { name, valid: false, reason: entry.command ? `命令不存在或不可执行: ${entry.command}` : '缺少 command 字段' }
+    return failureResult(name, classifyMcpFailure({
+      stage: 'configuration',
+      message: entry.command ? 'MCP command 不存在或不可执行' : '缺少 command 字段',
+    }))
   }
 
   if ((type === 'http' || type === 'sse') && !entry.url) {
-    return { name, valid: false, reason: '缺少 url 字段' }
+    return failureResult(name, classifyMcpFailure({ stage: 'configuration', message: '缺少 url 字段' }))
   }
 
   if (type === 'http' || type === 'sse') {
     try {
       new URL(entry.url!)
     } catch {
-      return { name, valid: false, reason: `无效的 URL 格式: ${entry.url}` }
+      return failureResult(name, classifyMcpFailure({ stage: 'configuration', message: 'MCP URL 格式无效' }))
     }
   }
 
@@ -74,6 +101,7 @@ export async function validateMcpServer(
 
   let proxyFetch: ReturnType<typeof createManagedProxyFetch> | undefined
 
+  let connected = false
   try {
     proxyFetch = (type === 'http' || type === 'sse')
       ? createManagedProxyFetch(await getEffectiveProxyUrl())
@@ -96,10 +124,17 @@ export async function validateMcpServer(
     }
 
     await client.connect(transport, { timeout: timeoutMs })
+    connected = true
     const result = await client.listTools(undefined, { timeout: timeoutMs })
-    return { name, valid: true, message: `MCP 握手成功，发现 ${result.tools.length} 个工具` }
+    const diagnostic = createMcpConnectedDiagnostic(result.tools.length)
+    return { name, valid: true, message: diagnostic.message, diagnostic }
   } catch (error) {
-    return { name, valid: false, reason: error instanceof Error ? error.message : 'MCP 握手或工具发现失败' }
+    const diagnostic = classifyMcpFailure({
+      stage: connected ? 'tool_discovery' : 'handshake',
+      httpStatus: getHttpStatus(error),
+      message: error instanceof Error ? error.message : undefined,
+    })
+    return failureResult(name, diagnostic)
   } finally {
     try { await transport?.close() } catch { /* 验证结束时忽略关闭错误 */ }
     await proxyFetch?.close()

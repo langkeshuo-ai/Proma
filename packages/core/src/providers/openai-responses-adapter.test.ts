@@ -141,7 +141,7 @@ describe('OpenAIResponsesAdapter', () => {
     expect(adapter.parseSSELine(JSON.stringify({
       type: 'response.completed',
       response: { status: 'completed' },
-    }))).toEqual([])
+    }))).toEqual([{ type: 'done' }])
   })
 
   test('Given 标题响应 When parseTitleResponse Then 提取 output_text', () => {

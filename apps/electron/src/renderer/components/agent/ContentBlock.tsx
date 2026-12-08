@@ -25,6 +25,8 @@ import { ToolResultRenderer } from './tool-result-renderers'
 import { PreviewOpenButton } from './tool-result-renderers/preview-open-button'
 import { getTaskGetStatusLabel, parseTaskGetResult, type ParsedTaskGetResult } from './tool-result-renderers/task-get-result'
 import { parseTaskListResult, type ParsedTaskListItem } from './tool-result-renderers/task-list-result'
+import { SessionHandoffCollapsedSummary } from './tool-result-renderers/session-handoff-result'
+import { parseSessionHandoffResult } from './tool-result-renderers/session-handoff-result-parse'
 import { formatDuration } from './AgentMessages'
 import { useSmoothStream } from '@proma/ui'
 import type {
@@ -334,7 +336,8 @@ interface ToolUseBlockProps {
 }
 
 function ToolUseBlock({ block, allMessages, animate = false, index = 0, dimmed = false, childBlocks, basePath, isStreaming }: ToolUseBlockProps): React.ReactElement {
-  const [expanded, setExpanded] = React.useState(false)
+  // 交接卡片默认展开，让“打开新会话”入口不用额外点击。
+  const [expanded, setExpanded] = React.useState(block.name === 'SessionHandoff')
   const toolResult = useToolResult(block.id, allMessages)
   const resultText = toolResult?.result
   const isError = toolResult?.isError === true
@@ -347,6 +350,10 @@ function ToolUseBlock({ block, allMessages, animate = false, index = 0, dimmed =
     if (block.name !== 'TaskList' || !resultText || isError) return null
     return parseTaskListResult(resultText)
   }, [block.name, resultText, isError])
+  const sessionHandoff = React.useMemo(() => {
+    if (block.name !== 'SessionHandoff' || !resultText) return null
+    return parseSessionHandoffResult(resultText)
+  }, [block.name, resultText])
   const isAgentTool = block.name === 'Agent' || block.name === 'Task'
   const hasChildren = isAgentTool && childBlocks && childBlocks.length > 0
   const subAgentMeta = useSubAgentMeta(block.id, allMessages)
@@ -531,6 +538,12 @@ function ToolUseBlock({ block, allMessages, animate = false, index = 0, dimmed =
           {taskListSummary && (
             <span className="flex min-w-0 max-w-[40%] overflow-hidden items-center gap-1.5">
               <TaskListCollapsedSummary tasks={taskListSummary} />
+            </span>
+          )}
+
+          {sessionHandoff && (
+            <span className="flex min-w-0 max-w-[40%] overflow-hidden items-center gap-1.5">
+              <SessionHandoffCollapsedSummary handoff={sessionHandoff} />
             </span>
           )}
 

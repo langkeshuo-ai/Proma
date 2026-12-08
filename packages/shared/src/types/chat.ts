@@ -167,6 +167,10 @@ export interface ConversationMeta {
   pinned?: boolean
   /** 是否已归档 */
   archived?: boolean
+  /** 是否为未保存草稿；草稿不进入左侧会话列表 */
+  isDraft?: boolean
+  /** 是否为全局唯一的侧边聊天 */
+  isSideChat?: boolean
   /** 创建时间戳 */
   createdAt: number
   /** 更新时间戳 */
@@ -369,6 +373,13 @@ export interface RecentMessagesResult {
 /**
  * Chat 相关 IPC 通道常量
  */
+export interface CreateConversationOptions {
+  /** 创建后暂不显示在左侧会话列表 */
+  isDraft?: boolean
+  /** 标记为应用级唯一侧边聊天 */
+  isSideChat?: boolean
+}
+
 export const CHAT_IPC_CHANNELS = {
   // 对话管理
   /** 获取对话列表 */
@@ -383,6 +394,8 @@ export const CHAT_IPC_CHANNELS = {
   GET_MESSAGES_AROUND: 'chat:get-messages-around',
   /** 更新对话标题 */
   UPDATE_TITLE: 'chat:update-title',
+  /** 保存未保存的对话 */
+  SAVE_CONVERSATION: 'chat:save-conversation',
   /** 删除对话 */
   DELETE_CONVERSATION: 'chat:delete-conversation',
   /** 更新对话使用的模型/渠道 */

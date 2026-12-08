@@ -23,6 +23,7 @@ export * from './chat'
 
 // Agent 相关类型
 export * from './agent'
+export * from './agent-bridge'
 export * from './browser'
 export * from './reasoning-profile'
 

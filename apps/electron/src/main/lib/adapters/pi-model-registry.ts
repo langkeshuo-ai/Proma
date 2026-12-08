@@ -691,7 +691,14 @@ export async function resolvePiReasoningCapability(
   })
 }
 
-async function resolvePiModelDefaults(input: PiAgentQueryOptions): Promise<PiModelDefaults> {
+type PiModelInput = Pick<PiAgentQueryOptions,
+  | 'sessionId' | 'provider' | 'model' | 'baseUrl' | 'apiKey' | 'channelId' | 'channelName'
+  | 'codexOAuthCredentials' | 'onCodexOAuthCredentialsRefreshed'
+  | 'githubCopilotOAuthCredentials' | 'onGithubCopilotOAuthCredentialsRefreshed'
+  | 'xaiOAuthCredentials' | 'onXaiOAuthCredentialsRefreshed'
+>
+
+async function resolvePiModelDefaults(input: PiModelInput): Promise<PiModelDefaults> {
   const catalogModel = input.model ? await findPiCatalogModel(input.provider, input.model) : undefined
   const codexAlignedCapabilities = getCodexAlignedGPT5Capabilities(input.model)
   const api = resolvePiApi(input.provider)
@@ -1000,7 +1007,7 @@ export async function listGithubCopilotModels(credentials: GithubCopilotOAuthCre
   return (await modelRuntime.getAvailable('github-copilot')).map((model) => ({ id: model.id, name: model.name }))
 }
 
-export async function buildModel(sdk: PiSdk, input: PiAgentQueryOptions) {
+export async function buildModel(sdk: PiSdk, input: PiModelInput) {
   if (input.provider === 'opencode-go-openai') {
     throw new Error('OpenCode Go 渠道已停用，请选择其他渠道')
   }

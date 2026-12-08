@@ -1,4 +1,6 @@
 import * as React from 'react'
+import { focusEmbeddedAgentInput } from '@/components/agent/focus-agent-input'
+import { sideChatModeMapAtom } from '@/atoms/side-chat-atoms'
 import { useAtom, useAtomValue, useSetAtom } from 'jotai'
 import { BookOpen, ChevronDown, ChevronLeft, ChevronRight, ChevronsUpDown, CircleHelp, Folder, FolderOpen, Loader2, Plus, Trash2 } from 'lucide-react'
 import { toast } from 'sonner'
@@ -20,15 +22,17 @@ import { getVaultScrollKey } from './vault-scroll-memory'
 import type { LiveMarkdownEditorHandle, LiveMarkdownTextSelection } from '@/components/markdown/LiveMarkdownEditor'
 import { SelectionActionPopover } from '@/components/selection/SelectionActionPopover'
 import { focusChatInput } from '@/components/chat/focus-chat-input'
-import { getOrCreateSideChat } from '@/lib/side-chat'
+import { createSideChatAgentSession } from '@/lib/side-chat'
 import { insertAgentInputQuote } from '@/lib/agent-input-quote'
 import { useFocusAgentSessionInput } from '@/hooks/useFocusAgentSessionInput'
 import {
   agentDiffPanelTabAtom,
   agentSidePanelOpenAtomFamily,
+  agentSideChatMapAtom,
+  addSideChatSession,
+  getSideChatSidePanelTab,
 } from '@/atoms/agent-atoms'
 import {
-  agentSideChatMapAtom,
   conversationsAtom,
   conversationDraftsAtom,
   conversationQuotedSelectionMapAtom,
@@ -312,6 +316,7 @@ function VaultMarkdownEditor({
   const setQuotedSelectionMap = useSetAtom(quotedSelectionMapAtom)
   const conversations = useAtomValue(conversationsAtom)
   const sideChatMap = useAtomValue(agentSideChatMapAtom)
+  const sideChatModes = useAtomValue(sideChatModeMapAtom)
   const setConversations = useSetAtom(conversationsAtom)
   const setConversationDrafts = useSetAtom(conversationDraftsAtom)
   const setChatQuotedSelectionMap = useSetAtom(conversationQuotedSelectionMapAtom)
@@ -382,35 +387,34 @@ function VaultMarkdownEditor({
     const quote = createQuote()
     if (!quote || openSelectionChatPendingRef.current) return
 
-    const activeConversationId = sideChatMap.get(sessionId) ?? null
-    // 右侧已绑定有效 Chat 时始终复用，避免因激活 Tab 状态短暂不同步而重复创建会话。
-    if (activeConversationId) {
-      setChatQuotedSelectionMap((previous) => new Map(previous).set(activeConversationId, quote))
+    // 复用本会话最后打开的那个侧边聊天，避免同一份选区被拆到多条会话里。
+    const openSideChats = sideChatMap.get(sessionId) ?? []
+    const activeSideChatId = openSideChats.length > 0 ? openSideChats[openSideChats.length - 1] : null
+    if (activeSideChatId) {
+      const modeState = sideChatModes.get(activeSideChatId)
+      const chatId = modeState?.mode === 'chat' ? modeState.conversationId : undefined
+      if (chatId) setChatQuotedSelectionMap((previous) => new Map(previous).set(chatId, quote))
+      else setQuotedSelectionMap((previous) => new Map(previous).set(activeSideChatId, quote))
       setSidePanelOpen(true)
-      setSidePanelTabMap((previous) => new Map(previous).set(sessionId, 'chat'))
+      setSidePanelTabMap((previous) => new Map(previous).set(sessionId, getSideChatSidePanelTab(activeSideChatId)))
       clearSelection()
-      focusChatInput(activeConversationId)
+      if (chatId) focusChatInput(chatId)
+      else focusEmbeddedAgentInput(activeSideChatId)
       return
     }
 
     openSelectionChatPendingRef.current = true
     try {
-      const conversation = await getOrCreateSideChat(sessionId, () => window.electronAPI.createConversation(
-        'Obsidian 选区问答',
-        selectedChatModel?.modelId,
-        selectedChatModel?.channelId,
-      ))
-      setConversations((previous) => previous.some((item) => item.id === conversation.id) ? previous : [conversation, ...previous])
-      setConversationDrafts((previous) => new Map(previous).set(conversation.id, '我的问题：'))
-      setSideChatMap((previous) => new Map(previous).set(sessionId, conversation.id))
+      const sideChatSession = await createSideChatAgentSession(sessionId)
+      setSideChatMap((previous) => addSideChatSession(previous, sessionId, sideChatSession.id))
       setSidePanelOpen(true)
-      setSidePanelTabMap((previous) => new Map(previous).set(sessionId, 'chat'))
-      setChatQuotedSelectionMap((previous) => new Map(previous).set(conversation.id, quote))
+      setSidePanelTabMap((previous) => new Map(previous).set(sessionId, getSideChatSidePanelTab(sideChatSession.id)))
+      setQuotedSelectionMap((previous) => new Map(previous).set(sideChatSession.id, quote))
       clearSelection()
-      focusChatInput(conversation.id)
+      focusEmbeddedAgentInput(sideChatSession.id)
     } catch (error) {
-      console.error('[VaultView] 打开 Obsidian 选区聊天失败:', error)
-      toast.error('打开右侧问答失败')
+      console.error('[VaultView] 打开侧边聊天失败:', error)
+      toast.error('打开侧边聊天失败')
     } finally {
       openSelectionChatPendingRef.current = false
     }
@@ -420,14 +424,13 @@ function VaultMarkdownEditor({
     createQuote,
     selectedChatModel,
     sessionId,
-    setConversationDrafts,
-    setConversations,
-    setChatQuotedSelectionMap,
     setQuotedSelectionMap,
     setSideChatMap,
     setSidePanelOpen,
     setSidePanelTabMap,
     sideChatMap,
+    sideChatModes,
+    setChatQuotedSelectionMap,
   ])
 
   const updateDraft = React.useCallback((nextDraft: string): void => {

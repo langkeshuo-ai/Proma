@@ -29,6 +29,12 @@ import {
   ReasoningTrigger,
   ReasoningContent,
 } from '@/components/ai-elements/reasoning'
+import {
+  ContextMenu,
+  ContextMenuTrigger,
+  ContextMenuContent,
+  ContextMenuItem,
+} from '@/components/ui/context-menu'
 import { CopyButton } from './CopyButton'
 import { MigrateToAgentButton } from './MigrateToAgentButton'
 import { DeleteMessageDialog } from './DeleteMessageDialog'
@@ -115,6 +121,8 @@ interface ChatMessageItemProps {
   isParallelMode?: boolean
   /** 图片编辑完成回调 */
   onImageEditComplete?: (editedDataUrl: string) => void
+  /** 右键 assistant 气泡时以消息正文预填，创建依附主会话的协作子会话 */
+  onCreateSubSession?: (task: string) => void
 }
 
 export const ChatMessageItem = React.memo(function ChatMessageItem({
@@ -130,6 +138,7 @@ export const ChatMessageItem = React.memo(function ChatMessageItem({
   isInlineEditing = false,
   isParallelMode = false,
   onImageEditComplete,
+  onCreateSubSession,
 }: ChatMessageItemProps): React.ReactElement {
   const [deleteDialogOpen, setDeleteDialogOpen] = React.useState(false)
   const [isDeleting, setIsDeleting] = React.useState(false)
@@ -161,9 +170,8 @@ export const ChatMessageItem = React.memo(function ChatMessageItem({
   // 并排模式下，user 消息不使用 from="user" 以避免右对齐
   const messageFrom = isParallelMode ? 'assistant' : message.role
 
-  return (
-    <>
-      <Message from={messageFrom}>
+  const messageNode = (
+    <Message from={messageFrom}>
         {/* assistant 头像 + 模型名 + 时间 */}
         {message.role === 'assistant' && (
           <MessageHeader
@@ -308,7 +316,37 @@ export const ChatMessageItem = React.memo(function ChatMessageItem({
             )}
           </MessageActions>
         )}
-      </Message>
+    </Message>
+  )
+
+  // assistant 消息右键菜单：流式中、原地编辑中或正文为空时不挂载，保持原样渲染，
+  // 避免与操作按钮（重发/编辑/删除）及气泡内文件 chip 自带的 ContextMenu 冲突。
+  const canCreateSubSession =
+    message.role === 'assistant'
+    && !isStreaming
+    && !isInlineEditing
+    && !!onCreateSubSession
+    && message.content.trim().length > 0
+
+  const messageWithMenu = canCreateSubSession ? (
+    <ContextMenu>
+      <ContextMenuTrigger asChild>
+        {/* Message 不转发 ref；包一层原生 div 承接 radix Trigger 的 ref（同 SDKMessageRenderer 做法） */}
+        <div className="w-full">
+          {messageNode}
+        </div>
+      </ContextMenuTrigger>
+      <ContextMenuContent className="w-48 z-[9999]">
+        <ContextMenuItem onClick={() => onCreateSubSession?.(message.content.trim())}>
+          创建子代理
+        </ContextMenuItem>
+      </ContextMenuContent>
+    </ContextMenu>
+  ) : messageNode
+
+  return (
+    <>
+      {messageWithMenu}
 
       {/* 删除确认对话框 */}
       <DeleteMessageDialog

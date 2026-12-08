@@ -12,6 +12,7 @@ import {
   type AgentRuntimeState,
 } from '@proma/shared'
 import { PiAgentAdapter, type PiAgentQueryOptions } from '../main/lib/adapters/pi-agent-adapter'
+import { clearAgentSessionDiagnostics, getAgentSessionDiagnostics } from '../main/lib/agent-context-diagnostics-registry'
 import { getParentRequestTimeoutMs } from './agent-runtime-request-timeout'
 
 type MessagePortLike = {
@@ -232,16 +233,25 @@ function sendCallback(active: ActiveQuery, callback: string, payload: unknown): 
 }
 
 async function pumpQuery(active: ActiveQuery, input: PiAgentQueryOptions): Promise<void> {
+  // utility 复用时不能把前一轮的快照附到初始化失败的新请求。
+  clearAgentSessionDiagnostics(input.sessionId)
   try {
     for await (const message of piAdapter.query(input)) {
       if (activeQuery !== active) break
       sendQueryEvent(AGENT_RUNTIME_METHODS.EVENT_QUERY, { message })
     }
-    if (activeQuery === active) sendQueryEvent(AGENT_RUNTIME_METHODS.EVENT_QUERY_END, {})
+    if (activeQuery === active) {
+      const diagnostics = getAgentSessionDiagnostics(input.sessionId)
+      sendQueryEvent(AGENT_RUNTIME_METHODS.EVENT_QUERY_END, {
+        ...(diagnostics ? { diagnostics } : {}),
+      })
+    }
   } catch (error) {
     if (activeQuery === active) {
+      const diagnostics = getAgentSessionDiagnostics(input.sessionId)
       sendQueryEvent(AGENT_RUNTIME_METHODS.EVENT_QUERY_ERROR, {
         error: serializeAgentRuntimeError(error, 'agent.query.failed'),
+        ...(diagnostics ? { diagnostics } : {}),
       })
     }
   } finally {
