@@ -5,7 +5,7 @@
  * - RichTextInput (TipTap 编辑器) 替代原生 textarea
  * - 附件预览区域（pendingAttachments 缩略图列表）
  * - Footer 工具栏（左右分布）：
- *   左侧：Paperclip 附件按钮、ModelSelector、ThinkingButton、SpeechButton、ContextSettingsPopover、ClearContextButton
+ *   左侧：Paperclip 附件按钮、ModelSelector、ThinkingLevelSwitcher、SpeechButton、ContextSettingsPopover、ClearContextButton
  *   右侧：Send/Stop 按钮
  * - 拖放文件支持（onDragOver/onDragLeave/onDrop）
  * - 监听 proma:clear-context 和 proma:focus-input 自定义事件
@@ -13,16 +13,18 @@
  */
 
 import * as React from 'react'
-import { useAtomValue, useSetAtom } from 'jotai'
+import { getLastInteractedStopTarget } from '@/lib/stop-generation-target'
+import { focusChatInput } from './focus-chat-input'
+import { useAtomValue, useSetAtom, useStore } from 'jotai'
 import { CornerDownLeft, Square, Paperclip } from 'lucide-react'
 import { ModelSelector } from './ModelSelector'
 import { ClearContextButton } from './ClearContextButton'
 import { ContextSettingsPopover } from './ContextSettingsPopover'
 import { ToolSelectorPopover } from './ToolSelectorPopover'
-import { ChatThinkingPopover } from './ChatThinkingPopover'
 import { AttachmentPreviewItem } from './AttachmentPreviewItem'
 import { QuotedSelectionChip } from '@/components/diff/QuotedSelectionChip'
-import { RichTextInput } from '@/components/ai-elements/rich-text-input'
+import { RichTextInput, type RichTextInputHandle } from '@/components/ai-elements/rich-text-input'
+import { PromptEnhanceButton } from '@/components/ai-elements/PromptEnhanceButton'
 import { SpeechButton } from '@/components/ai-elements/speech-button'
 import { InputToolbarOverflow, type ToolbarItem } from '@/components/ai-elements/InputToolbarOverflow'
 import {
@@ -46,12 +48,10 @@ import {
   conversationDraftSyncVersionAtomFamily,
 } from '@/atoms/chat-atoms'
 import type { PendingAttachment } from '@/atoms/chat-atoms'
-import {
-  useConversationModel,
-} from '@/hooks/useConversationSettings'
+import { useConversationModel, useConversationThinkingEnabled, useConversationThinkingLevel } from '@/hooks/useConversationSettings'
 import { cn } from '@/lib/utils'
 import { fileToBase64, formatFileNames } from '@/lib/file-utils'
-import { MAX_ATTACHMENT_SIZE } from '@proma/shared'
+import { getGeminiModelCapability, type AgentThinkingLevel, type GeminiThinkingLevel, type ReasoningCapability, MAX_ATTACHMENT_SIZE } from '@proma/shared'
 import { sendWithCmdEnterAtom } from '@/atoms/shortcut-atoms'
 import { toast } from 'sonner'
 
@@ -70,9 +70,12 @@ interface ChatInputProps {
   onStop: () => void
   /** 清除上下文回调 */
   onClearContext?: () => void
+  getPromptEnhancementContext: () => string
 }
 
-export function ChatInput({ conversationId, streaming, pendingAttachments, onSetPendingAttachments, onSend, onStop, onClearContext }: ChatInputProps): React.ReactElement {
+export function ChatInput({ conversationId, streaming, pendingAttachments, onSetPendingAttachments, onSend, onStop, onClearContext, getPromptEnhancementContext }: ChatInputProps): React.ReactElement {
+  const store = useStore()
+  const editorRef = React.useRef<RichTextInputHandle>(null)
   const sendWithCmdEnter = useAtomValue(sendWithCmdEnterAtom)
   // 从 Map atom 读写草稿
   const draftsMap = useAtomValue(conversationDraftsAtom)
@@ -111,6 +114,8 @@ export function ChatInput({ conversationId, streaming, pendingAttachments, onSet
   }, [conversationId, setDraftsMap, setDraftSyncVersions])
 
   const [selectedModel] = useConversationModel()
+  const [thinkingEnabled, setThinkingEnabled] = useConversationThinkingEnabled()
+  const [thinkingLevel, setThinkingLevel] = useConversationThinkingLevel()
   const setPendingAttachments = onSetPendingAttachments
   const [isDragOver, setIsDragOver] = React.useState(false)
   const chatVoiceInputId = React.useId()
@@ -175,10 +180,13 @@ export function ChatInput({ conversationId, streaming, pendingAttachments, onSet
   /** 通过 IPC 打开文件选择对话框 */
   const handleOpenFileDialog = React.useCallback(async (): Promise<void> => {
     try {
-      const result = await window.electronAPI.openFileDialog()
+      const result = await window.electronAPI.openFileOrFolderDialog()
       const largeFiles = result.largeFiles ?? []
       const skippedFiles = result.skippedFiles ?? []
-      if (result.files.length === 0 && largeFiles.length === 0 && skippedFiles.length === 0) return
+      if (result.directories.length > 0) {
+        toast.warning(`Chat 暂不支持将文件夹作为消息附件，已跳过：${formatFileNames(result.directories.map((directory) => directory.name))}`)
+      }
+      if (result.files.length === 0 && largeFiles.length === 0 && skippedFiles.length === 0 && result.directories.length === 0) return
 
       if (largeFiles.length > 0) {
         toast.error(`以下文件超过 100MB，Chat 附件暂不支持，已跳过：${formatFileNames(largeFiles.map((f) => f.filename))}`)
@@ -329,27 +337,50 @@ export function ChatInput({ conversationId, streaming, pendingAttachments, onSet
   // 监听快捷键系统分发的 clear-context 事件（Cmd+K）
   React.useEffect(() => {
     const handler = (): void => {
+      const target = getLastInteractedStopTarget()
+      if (target && (target.kind !== 'chat' || target.sessionId !== conversationId)) return
       onClearContext?.()
     }
     window.addEventListener('proma:clear-context', handler)
     return () => window.removeEventListener('proma:clear-context', handler)
-  }, [onClearContext])
+  }, [conversationId, onClearContext])
 
   // 监听快捷键系统分发的 focus-input 事件（Cmd+L）
   React.useEffect(() => {
     const handler = (): void => {
-      // 聚焦 TipTap 编辑器：查找 Chat 输入框内的 ProseMirror 元素
-      const proseMirror = document.querySelector('[data-input-mode="chat"] .ProseMirror') as HTMLElement | null
-      proseMirror?.focus()
+      const target = getLastInteractedStopTarget()
+      if (target && (target.kind !== 'chat' || target.sessionId !== conversationId)) return
+      focusChatInput(conversationId)
     }
     window.addEventListener('proma:focus-input', handler)
     return () => window.removeEventListener('proma:focus-input', handler)
-  }, [])
+  }, [conversationId])
+
+  const chatThinkingCapability = React.useMemo<ReasoningCapability | undefined>(() => {
+    const gemini = getGeminiModelCapability(selectedModel?.modelId)
+    if (!gemini) return undefined
+    return {
+      source: 'profile',
+      levels: ['off', ...gemini.thinkingLevels] as AgentThinkingLevel[],
+      defaultLevel: gemini.defaultThinkingLevel,
+    }
+  }, [selectedModel?.modelId])
+  const effectiveChatThinkingLevel = chatThinkingCapability
+    ? thinkingEnabled && chatThinkingCapability.levels.includes(thinkingLevel)
+      ? thinkingLevel
+      : thinkingEnabled ? chatThinkingCapability.defaultLevel : 'off'
+    : undefined
+
+  const handleChatThinkingLevelChange = React.useCallback((level: AgentThinkingLevel) => {
+    if (level === 'off') {
+      setThinkingEnabled(false)
+      return
+    }
+    setThinkingEnabled(true)
+    if (chatThinkingCapability?.levels.includes(level)) setThinkingLevel(level as GeminiThinkingLevel)
+  }, [chatThinkingCapability, setThinkingEnabled, setThinkingLevel])
 
   const toolbarItems = React.useMemo<ToolbarItem[]>(() => [
-    // Chat 可能与主 Agent 输入框并存；不能复用其全局 open atom，否则两个 Popover 会同时打开、互相关闭。
-    { key: 'model', node: <ModelSelector excludedProviders={['openai-codex', 'github-copilot', 'xai']} /> },
-    { key: 'thinking', node: <ChatThinkingPopover modelId={selectedModel?.modelId} /> },
     {
       key: 'attach',
       node: (
@@ -375,9 +406,9 @@ export function ChatInput({ conversationId, streaming, pendingAttachments, onSet
     { key: 'tools', node: <ToolSelectorPopover /> },
     { key: 'context', node: <ContextSettingsPopover /> },
     { key: 'clear', node: <ClearContextButton onClick={onClearContext} /> },
-  ], [handleOpenFileDialog, selectedModel?.modelId, onClearContext, chatVoiceInputId])
+  ], [handleOpenFileDialog, onClearContext, chatVoiceInputId])
 
-  const trailingNode = streaming ? (
+  const sendControl = streaming ? (
     <Tooltip>
       <TooltipTrigger asChild>
         <Button
@@ -468,6 +499,7 @@ export function ChatInput({ conversationId, streaming, pendingAttachments, onSet
 
           {/* TipTap 富文本编辑器 */}
           <RichTextInput
+            ref={editorRef}
             value={content}
             onChange={setContentFromEditor}
             onSubmit={handleSend}
@@ -480,8 +512,29 @@ export function ChatInput({ conversationId, streaming, pendingAttachments, onSet
             sendWithCmdEnter={sendWithCmdEnter}
           />
 
-          {/* Footer 工具栏 — 容器变窄时尾部按钮自动折叠进「更多」Popover */}
-          <InputToolbarOverflow items={toolbarItems} trailing={trailingNode} />
+          <InputToolbarOverflow items={toolbarItems} trailing={(
+            <>
+              <ModelSelector
+                key={conversationId}
+                excludedProviders={['openai-codex', 'github-copilot', 'xai']}
+                reasoningCapability={chatThinkingCapability}
+                thinkingLevel={effectiveChatThinkingLevel}
+                onThinkingLevelChange={handleChatThinkingLevelChange}
+                thinkingDisabled={streaming}
+              />
+              <PromptEnhanceButton
+                key={`enhance:${conversationId}`}
+                kind="chat"
+                model={selectedModel}
+                editorRef={editorRef}
+                getDraftVersion={() => store.get(conversationDraftSyncVersionAtomFamily(conversationId))}
+                getContext={getPromptEnhancementContext}
+                onApply={setContent}
+                disabled={!content.trim() || streaming}
+              />
+              {sendControl}
+            </>
+          )} />
         </div>
     </div>
   )

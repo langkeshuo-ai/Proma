@@ -5,11 +5,16 @@
  * 存储在 ~/.proma/settings.json
  */
 
-import { readFileSync, writeFileSync, existsSync } from 'node:fs'
+import { readFileSync, existsSync } from 'node:fs'
 import { getSettingsPath } from './config-paths'
+import { writeJsonFileAtomic } from './safe-file'
 import { DEFAULT_THEME_MODE, normalizeProductivityToolsSettings } from '../../types'
 import type { AgentIslandSettings, AppSettings } from '../../types'
 import { getTerminalProfilesForPlatform, isTerminalProfile } from '@proma/shared'
+
+import { SettingsSaveError } from './settings-save-error'
+export type { SettingsSaveStage } from './settings-save-error'
+export { SettingsSaveError } from './settings-save-error'
 
 function sanitizeAgentIslandSettings(input: unknown): AgentIslandSettings | undefined {
   if (!input || typeof input !== 'object') return undefined
@@ -130,12 +135,23 @@ export function updateSettings(updates: Partial<AppSettings>): AppSettings {
   }
   const filePath = getSettingsPath()
 
+  // 先独立序列化，把「对象无法 JSON 化」与「文件系统写入失败」区分为两个阶段。
+  let serialized: string
   try {
-    writeFileSync(filePath, JSON.stringify(updated, null, 2), 'utf-8')
+    serialized = JSON.stringify(updated, null, 2)
+  } catch (error) {
+    console.error('[设置] 序列化失败:', error)
+    throw new SettingsSaveError('serialize', '序列化应用设置失败', error)
+  }
+
+  // 按项目规则使用 safe-file 的原子写封装（write-to-temp → rename + .bak）。
+  try {
+    void serialized
+    writeJsonFileAtomic(filePath, updated)
     console.log('[设置] 已更新 keys:', Object.keys(updates).join(', '))
   } catch (error) {
     console.error('[设置] 写入失败:', error)
-    throw new Error('写入应用设置失败')
+    throw new SettingsSaveError('write', '写入应用设置失败', error)
   }
 
   return updated

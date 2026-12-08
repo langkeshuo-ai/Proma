@@ -42,6 +42,8 @@ import { downloadInstaller, launchInstaller } from '../installer-downloader'
 import { fetchInstallerManifest, findInstallerSource } from '../installer-manifest'
 import { shouldOfferWindowsShellInstaller } from './windows-shell-installer'
 import { buildPiCollaborationTools } from '../agent-collaboration-tools'
+import { buildPiSessionHandoffTools } from '../agent-session-handoff-tools'
+import { isSessionHandoffToolAvailable } from '../agent-session-handoff'
 import { serializePiToolResultPayload } from './pi-tool-result-json'
 import { configureWorkspaceMcp, listWorkspaceMcpServers } from '../mcp-configuration-service'
 import { getVisionRelayRouteLabel, inspectImageWithVisionRelay, isVisionRelayConfigured, isVisionRelayEligibleForModel } from '../vision-relay-service'
@@ -114,6 +116,8 @@ export interface PiBuiltinToolsContext {
   lastWindowsTerminalProfile?: TerminalProfile
   /** 用户关闭的生产力能力不能注入给 Agent。 */
   productivityTools?: ProductivityToolsSettings
+  /** 当前会话本身由独立会话交接创建时，不再注入 SessionHandoff，避免递归交接。 */
+  handoffBlocked?: boolean
 }
 
 function jsonToolResult(payload: unknown): AgentToolResult<unknown> {
@@ -1612,6 +1616,28 @@ export async function buildPiBuiltinTools(
       tools.push(...collaborationTools as ToolDefinition[])
     } catch (error) {
       console.error('[Pi 桥接] 注入 collaboration 工具失败:', error)
+    }
+  }
+
+  // 独立主会话交接与协作子代理是两种能力：只在真实用户主会话中提供，
+  // 自动化/子代理/外部桥接不会被注入，避免递归创建会话或扩大授权。
+  if (isSessionHandoffToolAvailable({
+    workspaceId: ctx.workspaceId,
+    triggeredBy: ctx.triggeredBy,
+    handoffBlocked: ctx.handoffBlocked,
+  })) {
+    try {
+      const handoffTools = buildPiSessionHandoffTools(sdk, {
+        sessionId: ctx.sessionId,
+        channelId: ctx.channelId,
+        modelId: ctx.modelId,
+        workspaceId: ctx.workspaceId,
+        permissionMode: ctx.permissionMode,
+        triggeredBy: ctx.triggeredBy,
+      })
+      tools.push(...handoffTools as ToolDefinition[])
+    } catch (error) {
+      console.error('[Pi 桥接] 注入独立会话交接工具失败:', error)
     }
   }
 

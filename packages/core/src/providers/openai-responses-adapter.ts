@@ -351,7 +351,7 @@ export class OpenAIResponsesAdapter implements ProviderAdapter {
         case 'response.completed':
         case 'response.incomplete': {
           const stopReason = mapResponsesStatusToStopReason(event.response?.status)
-          if (stopReason) events.push({ type: 'done', stopReason })
+          events.push(stopReason ? { type: 'done', stopReason } : { type: 'done' })
           break
         }
 

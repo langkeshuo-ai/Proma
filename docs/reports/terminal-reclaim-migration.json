@@ -1,0 +1,1675 @@
+{
+  "base_commit": "86d9dfb511db4c1e3ffded3b6c3e312996f50cbf",
+  "source_index_version": "0.19.78",
+  "source_working_version": "0.19.82",
+  "delivery_version": "0.19.83",
+  "candidate_has_head": false,
+  "original_index_sha256": "59848182f7dcd0c8fce1f7f8d367be4d375dad8341a31c2a8e5c601bd2c6d72d",
+  "terminal_increment": [
+    "patches/node-pty@1.1.0.patch",
+    "apps/electron/src/utility/node-pty-lifecycle.test.ts"
+  ],
+  "retained_root_only": [
+    "apps/electron/src/renderer/components/chat/ChatThinkingPopover.tsx"
+  ],
+  "files": [
+    {
+      "path": ".cursor/rules/use-bun-instead-of-node-vite-npm-pnpm.mdc",
+      "action": "replace",
+      "original_index_blob": "b7e6491d3a0dda1d656cc3c4320f5c013cdbc02d",
+      "candidate_working_sha256": "31a6af6b44c1fa8d823ec6e04035485322122950faa231d6726db6b48e4e1b61",
+      "delivery_sha256": "31a6af6b44c1fa8d823ec6e04035485322122950faa231d6726db6b48e4e1b61"
+    },
+    {
+      "path": "AGENTS.md",
+      "action": "replace",
+      "original_index_blob": "f9f084156cf115a5c388f577d11e31aa884b0317",
+      "candidate_working_sha256": "d66a0936e653d2c7e243568e93ecc6ca152bfbd8809fed5fba997df42a1b3555",
+      "delivery_sha256": "c77f44e33e049f9279eff71363814372b2a6f8b530a91ceae3299d01c94187c8"
+    },
+    {
+      "path": "apps/cli/package.json",
+      "action": "replace",
+      "original_index_blob": "752b2c4e2fb797257a1035dbefc3eba0c52d2693",
+      "candidate_working_sha256": "5dbd50d224c9ad615f07328c52c0ee607a625d6e17db58315a9bf9389a245bbf",
+      "delivery_sha256": "5dbd50d224c9ad615f07328c52c0ee607a625d6e17db58315a9bf9389a245bbf"
+    },
+    {
+      "path": "apps/electron/default-skills/agent-collaboration/SKILL.md",
+      "action": "replace",
+      "original_index_blob": "a04b89abd3c260b72bed2091877f5145dc5cd0b2",
+      "candidate_working_sha256": "01fed7603be5e516380fb4ea8a03481bcfd6915970492c61cc54ba3353680aa8",
+      "delivery_sha256": "01fed7603be5e516380fb4ea8a03481bcfd6915970492c61cc54ba3353680aa8"
+    },
+    {
+      "path": "apps/electron/package.json",
+      "action": "replace",
+      "original_index_blob": "a97aaf10be45e021400747d18f478d0de3b47acc",
+      "candidate_working_sha256": "71cd3a55202c1d166279f5416c93e6c4224544296ee1e570414eb45c928d381d",
+      "delivery_sha256": "9ed9a0933671d9dbc189c24c678b6e663e17add4308b1ac575418f1574546399"
+    },
+    {
+      "path": "apps/electron/src/main/index.ts",
+      "action": "replace",
+      "original_index_blob": "37309941925d24d122b95f4926907b2a50b570de",
+      "candidate_working_sha256": "5d2fe61105fee95ba17e385cf86619fe180d4b77095ef26f50ebaf7ce51a668b",
+      "delivery_sha256": "5d2fe61105fee95ba17e385cf86619fe180d4b77095ef26f50ebaf7ce51a668b"
+    },
+    {
+      "path": "apps/electron/src/main/ipc-bridge-auth.test.ts",
+      "action": "add",
+      "original_index_blob": "ea280337e16254b3d3e12218f24a024f77ab48bb",
+      "candidate_working_sha256": "392cb4814263f696004058f013c2a8ff513d8281bb407255903ac4dcc960fc17",
+      "delivery_sha256": "392cb4814263f696004058f013c2a8ff513d8281bb407255903ac4dcc960fc17"
+    },
+    {
+      "path": "apps/electron/src/main/ipc-sender-auth.ts",
+      "action": "add",
+      "original_index_blob": "a8320dd5a44b8d9fc79f683522d51ff76cc31c8d",
+      "candidate_working_sha256": "177eabeb85e38a69e783714f708f07f761b5aa55e466e6e6264568890796b588",
+      "delivery_sha256": "177eabeb85e38a69e783714f708f07f761b5aa55e466e6e6264568890796b588"
+    },
+    {
+      "path": "apps/electron/src/main/ipc.ts",
+      "action": "replace",
+      "original_index_blob": "e8c5efbefd1520cdb7a0fb44a2ae4ae9cdcb302d",
+      "candidate_working_sha256": "408ceaa0e10e6b4286da7b443cbe506cc212af65e59187af6c1e10a43fd35e6b",
+      "delivery_sha256": "408ceaa0e10e6b4286da7b443cbe506cc212af65e59187af6c1e10a43fd35e6b"
+    },
+    {
+      "path": "apps/electron/src/main/lib/adapters/pi-agent-adapter.ts",
+      "action": "replace",
+      "original_index_blob": "3dbf99322139210ae05ea95e0ce116191ca06a5d",
+      "candidate_working_sha256": "1e4953b8f21608b06709c6f1a7fd17b4cfc7689128325f89752f6a2393739ff9",
+      "delivery_sha256": "1e4953b8f21608b06709c6f1a7fd17b4cfc7689128325f89752f6a2393739ff9"
+    },
+    {
+      "path": "apps/electron/src/main/lib/adapters/pi-builtin-tools.ts",
+      "action": "replace",
+      "original_index_blob": "fdf227ee0220473b42406ee4d63a5cc02e9d983a",
+      "candidate_working_sha256": "4e9a700f1b0c7dcf758acc3ebb1cb4dba695ee4693bee73925f87a8a6fe6eb16",
+      "delivery_sha256": "4e9a700f1b0c7dcf758acc3ebb1cb4dba695ee4693bee73925f87a8a6fe6eb16"
+    },
+    {
+      "path": "apps/electron/src/main/lib/adapters/pi-compaction-instructions.test.ts",
+      "action": "add",
+      "original_index_blob": "0a982dad5cac96ed61ae18ed77993a5d1d7128ed",
+      "candidate_working_sha256": "6d2842121659238ef8a45590404ea7045fbfd2bd1593945a759a0c67caa13a2c",
+      "delivery_sha256": "6d2842121659238ef8a45590404ea7045fbfd2bd1593945a759a0c67caa13a2c"
+    },
+    {
+      "path": "apps/electron/src/main/lib/adapters/pi-compaction-instructions.ts",
+      "action": "add",
+      "original_index_blob": "e5870657009e16b03afb8a085583e6c837ae2ba1",
+      "candidate_working_sha256": "c210e8253ed8cdba242bb1bb3f77da32753956af4d9fc6b1f8684cbe068f71eb",
+      "delivery_sha256": "c210e8253ed8cdba242bb1bb3f77da32753956af4d9fc6b1f8684cbe068f71eb"
+    },
+    {
+      "path": "apps/electron/src/main/lib/adapters/pi-context-diagnostics.test.ts",
+      "action": "add",
+      "original_index_blob": "35761426584577d479dae242264a99b9f1204ddb",
+      "candidate_working_sha256": "fe2138dd8da4cdb199c7dca5a2ad4f687865fe4ad1368a906b058b62ba6a3dca",
+      "delivery_sha256": "fe2138dd8da4cdb199c7dca5a2ad4f687865fe4ad1368a906b058b62ba6a3dca"
+    },
+    {
+      "path": "apps/electron/src/main/lib/adapters/pi-context-diagnostics.ts",
+      "action": "add",
+      "original_index_blob": "5d23806fbdc260ccbb3a431dc17442d20c7945a0",
+      "candidate_working_sha256": "6d515cdb7d11df0a35bedc15eedc1de22710465cf3efb8241130757ed2a78652",
+      "delivery_sha256": "6d515cdb7d11df0a35bedc15eedc1de22710465cf3efb8241130757ed2a78652"
+    },
+    {
+      "path": "apps/electron/src/main/lib/adapters/pi-mcp-tools.ts",
+      "action": "replace",
+      "original_index_blob": "b1c797428ec9f419ab909aaa74d22fd307ff21a3",
+      "candidate_working_sha256": "660f589f4d7ecfb63b55f09f7fa689a2fb6b664e6b7336b4a3403052b72c6ddc",
+      "delivery_sha256": "660f589f4d7ecfb63b55f09f7fa689a2fb6b664e6b7336b4a3403052b72c6ddc"
+    },
+    {
+      "path": "apps/electron/src/main/lib/adapters/pi-model-registry.ts",
+      "action": "replace",
+      "original_index_blob": "a995722a06708afc6c7adcf4651f95185fdcdd9f",
+      "candidate_working_sha256": "609d47e36620a61360fc1dfd233cba1c60c503abe900ff3f72a9441e5a303ff7",
+      "delivery_sha256": "609d47e36620a61360fc1dfd233cba1c60c503abe900ff3f72a9441e5a303ff7"
+    },
+    {
+      "path": "apps/electron/src/main/lib/adapters/pi-provider-compat.ts",
+      "action": "replace",
+      "original_index_blob": "a36bbd025df67f4cb79a781efdb80b3d803c1e3a",
+      "candidate_working_sha256": "234afa5014ae0f327ad45fc2246da4f6e55cd6530129f777321c74f7b343cf6c",
+      "delivery_sha256": "234afa5014ae0f327ad45fc2246da4f6e55cd6530129f777321c74f7b343cf6c"
+    },
+    {
+      "path": "apps/electron/src/main/lib/adapters/pi-utility-adapter.test.ts",
+      "action": "add",
+      "original_index_blob": "ed0ea4135ad231ad8799ec81b5006a6d20d08cfa",
+      "candidate_working_sha256": "53bfda6bb431bec9971225196642662ff70e87612cb535ccb2fd8cdf80490a5c",
+      "delivery_sha256": "53bfda6bb431bec9971225196642662ff70e87612cb535ccb2fd8cdf80490a5c"
+    },
+    {
+      "path": "apps/electron/src/main/lib/adapters/pi-utility-adapter.ts",
+      "action": "replace",
+      "original_index_blob": "a4abd94d6fe23cb1698e19885f420c4adebb0092",
+      "candidate_working_sha256": "343e49cd19fe8a71bfa83c67912aa2e69202cbbcae72265f37a99d7dcfaebe08",
+      "delivery_sha256": "343e49cd19fe8a71bfa83c67912aa2e69202cbbcae72265f37a99d7dcfaebe08"
+    },
+    {
+      "path": "apps/electron/src/main/lib/agent-bridge-service.test.ts",
+      "action": "add",
+      "original_index_blob": "22dcba2f7ad4cc869b8421369d944338f3523774",
+      "candidate_working_sha256": "79fd3f7b9ae0da656114a53636626361265ceb4847c2bded3b2dabd346fbcdbb",
+      "delivery_sha256": "79fd3f7b9ae0da656114a53636626361265ceb4847c2bded3b2dabd346fbcdbb"
+    },
+    {
+      "path": "apps/electron/src/main/lib/agent-bridge-service.ts",
+      "action": "add",
+      "original_index_blob": "bd121f198cb89b4b5d23b2b139cd46808f902fef",
+      "candidate_working_sha256": "70ce894c07c98c66feb22a9daa36cc6e5f7e2abd7770e51cade2d6ad3552c6db",
+      "delivery_sha256": "70ce894c07c98c66feb22a9daa36cc6e5f7e2abd7770e51cade2d6ad3552c6db"
+    },
+    {
+      "path": "apps/electron/src/main/lib/agent-collaboration-tools.ts",
+      "action": "replace",
+      "original_index_blob": "ab9c2c6259657df7ad752edab658758fdbc7299a",
+      "candidate_working_sha256": "75b1e8d67a7f5589eba43334db3a5805f2cd0cf0e7fc4732586ae6f9a362957a",
+      "delivery_sha256": "75b1e8d67a7f5589eba43334db3a5805f2cd0cf0e7fc4732586ae6f9a362957a"
+    },
+    {
+      "path": "apps/electron/src/main/lib/agent-context-diagnostics-registry.test.ts",
+      "action": "add",
+      "original_index_blob": "a8226d1fe2864d586210b7404e19f62fd14583fd",
+      "candidate_working_sha256": "338315a949191a0fb47b6d4cefd6509379fe05599ee61455c95f374b03d15eb0",
+      "delivery_sha256": "338315a949191a0fb47b6d4cefd6509379fe05599ee61455c95f374b03d15eb0"
+    },
+    {
+      "path": "apps/electron/src/main/lib/agent-context-diagnostics-registry.ts",
+      "action": "add",
+      "original_index_blob": "96939724e4817f45c9fff9d98738111f0c03cd32",
+      "candidate_working_sha256": "002229b39b578b7ed3adefc9c2d9a08417027dfa8bb5e92a5b205596b6581a4f",
+      "delivery_sha256": "002229b39b578b7ed3adefc9c2d9a08417027dfa8bb5e92a5b205596b6581a4f"
+    },
+    {
+      "path": "apps/electron/src/main/lib/agent-headless-runner-registry.ts",
+      "action": "replace",
+      "original_index_blob": "f16a9f883dd80ca5c8dcbbdae6491545a9f6eb69",
+      "candidate_working_sha256": "8368555ca800053a9815ce381683d06a40bd6492ebc301677c2985bd471727d2",
+      "delivery_sha256": "8368555ca800053a9815ce381683d06a40bd6492ebc301677c2985bd471727d2"
+    },
+    {
+      "path": "apps/electron/src/main/lib/agent-orchestrator-replay.test.ts",
+      "action": "add",
+      "original_index_blob": "e947eb855e94c02d5b0907d05c619197f60632c2",
+      "candidate_working_sha256": "5a57aded96265492d1afea656b0d3aeabbba036c2e06e62c3263f18062285cb7",
+      "delivery_sha256": "5a57aded96265492d1afea656b0d3aeabbba036c2e06e62c3263f18062285cb7"
+    },
+    {
+      "path": "apps/electron/src/main/lib/agent-orchestrator.ts",
+      "action": "replace",
+      "original_index_blob": "44a479dbb5296673aa2af75b16c763dbb23f31a8",
+      "candidate_working_sha256": "0f32c9c30d00da67e1884e02aace39085a4cb2c01784926edd36446a49cb8493",
+      "delivery_sha256": "0f32c9c30d00da67e1884e02aace39085a4cb2c01784926edd36446a49cb8493"
+    },
+    {
+      "path": "apps/electron/src/main/lib/agent-permission-service.test.ts",
+      "action": "replace",
+      "original_index_blob": "075cecb3cb40102c9253eb6945e1af138a81a46f",
+      "candidate_working_sha256": "942c464313e6340da7605d6c27c17b348800b59f8b5408e35664e715515ebd46",
+      "delivery_sha256": "942c464313e6340da7605d6c27c17b348800b59f8b5408e35664e715515ebd46"
+    },
+    {
+      "path": "apps/electron/src/main/lib/agent-permission-service.ts",
+      "action": "replace",
+      "original_index_blob": "22af20c1fda82c8c320c89fbc594a822f3900742",
+      "candidate_working_sha256": "74f3065301c708f5b53f8ba2e27cb998fb3285c695287e77f6b65f6ec5ceb67f",
+      "delivery_sha256": "74f3065301c708f5b53f8ba2e27cb998fb3285c695287e77f6b65f6ec5ceb67f"
+    },
+    {
+      "path": "apps/electron/src/main/lib/agent-plan-command-policy.ts",
+      "action": "add",
+      "original_index_blob": "5d69266cde3d9fdd3240f6f04d4b58e6bd744eda",
+      "candidate_working_sha256": "e0309cf36712b20be790fc49a9dab870e9523dfa0d9746b9240c9ce4142795f1",
+      "delivery_sha256": "e0309cf36712b20be790fc49a9dab870e9523dfa0d9746b9240c9ce4142795f1"
+    },
+    {
+      "path": "apps/electron/src/main/lib/agent-queue-coordinator.test.ts",
+      "action": "add",
+      "original_index_blob": "869b144f61927e7c55297638fc1e864a0bf4b779",
+      "candidate_working_sha256": "b0480661b7e95ecc82cb65049364edcda15f6cb7770cc1adc023cb86a4f06f1a",
+      "delivery_sha256": "b0480661b7e95ecc82cb65049364edcda15f6cb7770cc1adc023cb86a4f06f1a"
+    },
+    {
+      "path": "apps/electron/src/main/lib/agent-queue-coordinator.ts",
+      "action": "replace",
+      "original_index_blob": "4d13b3786d1893e71fb8809049df12bb6efc3e67",
+      "candidate_working_sha256": "cda3a56f1be8b83bab681a4477ddf555afa363a98da6270801196dc51caaa7cf",
+      "delivery_sha256": "cda3a56f1be8b83bab681a4477ddf555afa363a98da6270801196dc51caaa7cf"
+    },
+    {
+      "path": "apps/electron/src/main/lib/agent-service.ts",
+      "action": "replace",
+      "original_index_blob": "eed6803be64200f0c7c74772235cd8b1fdac51e8",
+      "candidate_working_sha256": "b1d81fa700eba5100c098279cfe6bae8df9d373bb22f53e185f1278d9578ab5f",
+      "delivery_sha256": "6208474c994d8934b55b0990fbfd85deea0f1fe0266baa8f0dbfc5c9e05e189a"
+    },
+    {
+      "path": "apps/electron/src/main/lib/agent-session-handoff-tools.ts",
+      "action": "add",
+      "original_index_blob": "791f251745c877e910d122b55cc74fb78ff8dc6d",
+      "candidate_working_sha256": "82e90409b4f56eb15fc1bb2364d405d7639395dcda8b65ba4b40be76ac0b284e",
+      "delivery_sha256": "82e90409b4f56eb15fc1bb2364d405d7639395dcda8b65ba4b40be76ac0b284e"
+    },
+    {
+      "path": "apps/electron/src/main/lib/agent-session-handoff.test.ts",
+      "action": "add",
+      "original_index_blob": "4a54228566b952fe2aa30a7b719badf50dd5e48a",
+      "candidate_working_sha256": "3f24ed183c685e358fc285a4ec0490a9e06536102682047901094752f726d8e2",
+      "delivery_sha256": "3f24ed183c685e358fc285a4ec0490a9e06536102682047901094752f726d8e2"
+    },
+    {
+      "path": "apps/electron/src/main/lib/agent-session-handoff.ts",
+      "action": "add",
+      "original_index_blob": "93d1a85fb8a7313493e8c4c07729fc884740d9a8",
+      "candidate_working_sha256": "5e5d23c2bb9c61a860bb4af0711ef76bf37192f3ca80f300df14c86485906f12",
+      "delivery_sha256": "5e5d23c2bb9c61a860bb4af0711ef76bf37192f3ca80f300df14c86485906f12"
+    },
+    {
+      "path": "apps/electron/src/main/lib/agent-session-index-write.test.ts",
+      "action": "add",
+      "original_index_blob": "747ec150489ae20b8fe40c4039eca92a1761386a",
+      "candidate_working_sha256": "bf23815d142b89dad7f75f9d8a4fecf5f133f9ff164db9f6b6d255c589c1fce6",
+      "delivery_sha256": "bf23815d142b89dad7f75f9d8a4fecf5f133f9ff164db9f6b6d255c589c1fce6"
+    },
+    {
+      "path": "apps/electron/src/main/lib/agent-session-manager.test.ts",
+      "action": "replace",
+      "original_index_blob": "f0fc67f04ba6182b57dd2cef6943891aa4b9dacb",
+      "candidate_working_sha256": "8d4dda1547e9ac82370b303985770731ddeab249fe3b147cebf6979f4d91b797",
+      "delivery_sha256": "8d4dda1547e9ac82370b303985770731ddeab249fe3b147cebf6979f4d91b797"
+    },
+    {
+      "path": "apps/electron/src/main/lib/agent-session-manager.ts",
+      "action": "replace",
+      "original_index_blob": "a689d31a099e0fc685f09170549df0a7639169a9",
+      "candidate_working_sha256": "15bb929e7a1c4e54ceb1ffca7e1c42406924ae75342cf572806075e95e62cb78",
+      "delivery_sha256": "15bb929e7a1c4e54ceb1ffca7e1c42406924ae75342cf572806075e95e62cb78"
+    },
+    {
+      "path": "apps/electron/src/main/lib/agent-session-usage.ts",
+      "action": "replace",
+      "original_index_blob": "97b6d33c0dd9e0f509d31deeeb38bf6792ea9292",
+      "candidate_working_sha256": "7ff6144562b7733bf1a8c917a47568ebd4f8fc574788fac5dde75422e9c653f3",
+      "delivery_sha256": "7ff6144562b7733bf1a8c917a47568ebd4f8fc574788fac5dde75422e9c653f3"
+    },
+    {
+      "path": "apps/electron/src/main/lib/agent-stream-persistence.ts",
+      "action": "add",
+      "original_index_blob": "5d20d2a3b14df97c3aad8b81c34ee3016f0403f6",
+      "candidate_working_sha256": "7a5a4697f33ed846ceaa9aee8720bd1d44e29bdc010295f587a248859f4542c6",
+      "delivery_sha256": "7a5a4697f33ed846ceaa9aee8720bd1d44e29bdc010295f587a248859f4542c6"
+    },
+    {
+      "path": "apps/electron/src/main/lib/agent-tool-input-validator.test.ts",
+      "action": "add",
+      "original_index_blob": "a58151cc7b65ac828dca3c1e61296068d602ce19",
+      "candidate_working_sha256": "54bf5e1f0d65ec5b3e566368c99f3191359b0a83fff85775fef4591b8a7743b6",
+      "delivery_sha256": "54bf5e1f0d65ec5b3e566368c99f3191359b0a83fff85775fef4591b8a7743b6"
+    },
+    {
+      "path": "apps/electron/src/main/lib/agent-tool-input-validator.ts",
+      "action": "replace",
+      "original_index_blob": "74c043d56310b3abbfce0e5f94e603687234cd81",
+      "candidate_working_sha256": "d8119696c21e26f5f96270b7f776b9d61c85cfcd5f1167cc8fdb888d76de1c66",
+      "delivery_sha256": "d8119696c21e26f5f96270b7f776b9d61c85cfcd5f1167cc8fdb888d76de1c66"
+    },
+    {
+      "path": "apps/electron/src/main/lib/agent-workspace-manager.ts",
+      "action": "replace",
+      "original_index_blob": "a006343558e23f40f6a378b3cdaf04eac31665da",
+      "candidate_working_sha256": "c1f1543714aec9d783c7bbc0b95ee497d86dcc0d9bc877c578911448c1c07c63",
+      "delivery_sha256": "c1f1543714aec9d783c7bbc0b95ee497d86dcc0d9bc877c578911448c1c07c63"
+    },
+    {
+      "path": "apps/electron/src/main/lib/attachment-service.test.ts",
+      "action": "add",
+      "original_index_blob": "481a7ccb53b892bb3b4c788be9085f9b24e1f445",
+      "candidate_working_sha256": "a95ddf0082fba218ef9afb59509359f6a08858831173c40ff27a863e0bcf71c6",
+      "delivery_sha256": "a95ddf0082fba218ef9afb59509359f6a08858831173c40ff27a863e0bcf71c6"
+    },
+    {
+      "path": "apps/electron/src/main/lib/attachment-service.ts",
+      "action": "replace",
+      "original_index_blob": "77bd9b4ea12e84ab8dd926fdafc16a9354c2e559",
+      "candidate_working_sha256": "4025f9fc108a2ddc4ff99b2b21eaaf13de9ad071bb5835aa92b9ddafdec467dc",
+      "delivery_sha256": "4025f9fc108a2ddc4ff99b2b21eaaf13de9ad071bb5835aa92b9ddafdec467dc"
+    },
+    {
+      "path": "apps/electron/src/main/lib/bridge-command-handler.ts",
+      "action": "replace",
+      "original_index_blob": "f1ad76423cf7f709face85b24bf977d5a5ae09f1",
+      "candidate_working_sha256": "77fd0fd1478adc43a79c9ee5a135b24139bfb7be07b31a3d4967553ec572fc2e",
+      "delivery_sha256": "77fd0fd1478adc43a79c9ee5a135b24139bfb7be07b31a3d4967553ec572fc2e"
+    },
+    {
+      "path": "apps/electron/src/main/lib/bridge-model-command.test.ts",
+      "action": "add",
+      "original_index_blob": "688de7562d9593e34e38247121b19cb0d94a8824",
+      "candidate_working_sha256": "7cc1d472c06e9930cd887b3246e35725fdc67b1a85b93a2d654e3a1a5b468d90",
+      "delivery_sha256": "7cc1d472c06e9930cd887b3246e35725fdc67b1a85b93a2d654e3a1a5b468d90"
+    },
+    {
+      "path": "apps/electron/src/main/lib/bridge-model-utils.ts",
+      "action": "replace",
+      "original_index_blob": "9a9286d9e59f71095cd1fef9719b281c957e1103",
+      "candidate_working_sha256": "8da892aa384eb2c5f49457d063aee00570adbca4aaba2647f86951d4bdce645d",
+      "delivery_sha256": "8da892aa384eb2c5f49457d063aee00570adbca4aaba2647f86951d4bdce645d"
+    },
+    {
+      "path": "apps/electron/src/main/lib/channel-manager.ts",
+      "action": "replace",
+      "original_index_blob": "3be6a144a10e9533ae8c4913502c825d2ceefcda",
+      "candidate_working_sha256": "72301a074d1c7604dd0d1e0c7b06d62385da31eba4d47fc5685b1a2639ecfd8e",
+      "delivery_sha256": "72301a074d1c7604dd0d1e0c7b06d62385da31eba4d47fc5685b1a2639ecfd8e"
+    },
+    {
+      "path": "apps/electron/src/main/lib/channel-presets.test.ts",
+      "action": "add",
+      "original_index_blob": "09c5e2edf3526d6e303044078f36d516121104ab",
+      "candidate_working_sha256": "75d68b9eebea90481a01694fa63b3f160f2238ce44e7dab0efa39ea36d237c4f",
+      "delivery_sha256": "75d68b9eebea90481a01694fa63b3f160f2238ce44e7dab0efa39ea36d237c4f"
+    },
+    {
+      "path": "apps/electron/src/main/lib/channel-presets.ts",
+      "action": "add",
+      "original_index_blob": "ba45a503c573089648d7513c9fb6b9ce71669231",
+      "candidate_working_sha256": "fc8e8271a4dd902beea38657ae063f98b0aab7ade69c911fbda69304e4c73dd5",
+      "delivery_sha256": "fc8e8271a4dd902beea38657ae063f98b0aab7ade69c911fbda69304e4c73dd5"
+    },
+    {
+      "path": "apps/electron/src/main/lib/chat-service.test.ts",
+      "action": "add",
+      "original_index_blob": null,
+      "candidate_working_sha256": "f233bad2095f3d3d164fc57e85b745ab5ff0965d0c93c01b3a7dbf7e5cbb1218",
+      "delivery_sha256": "f233bad2095f3d3d164fc57e85b745ab5ff0965d0c93c01b3a7dbf7e5cbb1218"
+    },
+    {
+      "path": "apps/electron/src/main/lib/chat-service.ts",
+      "action": "replace",
+      "original_index_blob": "a01b0e620696332a751cf1a2d04972421657ba3c",
+      "candidate_working_sha256": "03a820c95d7b2b12611c3735055e0ea75ab9cf03d2532b7baa75362c0d5136bf",
+      "delivery_sha256": "03a820c95d7b2b12611c3735055e0ea75ab9cf03d2532b7baa75362c0d5136bf"
+    },
+    {
+      "path": "apps/electron/src/main/lib/config-paths.test.ts",
+      "action": "add",
+      "original_index_blob": "45d9cbc5d9f7808d53f3d7e2436602ea517b51f0",
+      "candidate_working_sha256": "e4b2e0cdbbd8e02dd83d3c8752059b1ffd040c307c0a804aca7352d6f8fd0e73",
+      "delivery_sha256": "e4b2e0cdbbd8e02dd83d3c8752059b1ffd040c307c0a804aca7352d6f8fd0e73"
+    },
+    {
+      "path": "apps/electron/src/main/lib/config-paths.ts",
+      "action": "replace",
+      "original_index_blob": "554637edea05d6d1a8d540dbf00395a038630aeb",
+      "candidate_working_sha256": "d7d09c915ca4fe5460a217b72f5cd0017c88ec2c3dca971d8a1ea670f86fab0c",
+      "delivery_sha256": "d7d09c915ca4fe5460a217b72f5cd0017c88ec2c3dca971d8a1ea670f86fab0c"
+    },
+    {
+      "path": "apps/electron/src/main/lib/conversation-manager.test.ts",
+      "action": "add",
+      "original_index_blob": "30b7d41e913bbae9b6e119144829610c93ee585e",
+      "candidate_working_sha256": "01b1667231789b6690223ca29115bbf8f429eedef26338a3e97be5f83cdf84bd",
+      "delivery_sha256": "01b1667231789b6690223ca29115bbf8f429eedef26338a3e97be5f83cdf84bd"
+    },
+    {
+      "path": "apps/electron/src/main/lib/conversation-manager.ts",
+      "action": "replace",
+      "original_index_blob": "8d8b0dc3c16692476e268840ea7977f8fac4271b",
+      "candidate_working_sha256": "51774ca5252a1bba9b34c28de7472df9b14dc67a4f7ad8bc05e6f6749757681c",
+      "delivery_sha256": "51774ca5252a1bba9b34c28de7472df9b14dc67a4f7ad8bc05e6f6749757681c"
+    },
+    {
+      "path": "apps/electron/src/main/lib/feishu-bridge.ts",
+      "action": "replace",
+      "original_index_blob": "399a15359fa9b221f02eb69103935c58ac203462",
+      "candidate_working_sha256": "6781d15a72e755578a26b1dc6afedc210f7b68cf011c45cecea439620f88c1a2",
+      "delivery_sha256": "6781d15a72e755578a26b1dc6afedc210f7b68cf011c45cecea439620f88c1a2"
+    },
+    {
+      "path": "apps/electron/src/main/lib/ipc-attachment.ts",
+      "action": "add",
+      "original_index_blob": "0693433c7944de9633253af2f2d9ba8612213e94",
+      "candidate_working_sha256": "e7c91b644b1818ffe911265721b1d500a98b6e2db2c5d7483c914509275d37c7",
+      "delivery_sha256": "e7c91b644b1818ffe911265721b1d500a98b6e2db2c5d7483c914509275d37c7"
+    },
+    {
+      "path": "apps/electron/src/main/lib/ipc-input-guards.test.ts",
+      "action": "add",
+      "original_index_blob": "2c1fee63cc5f664de4b4505291714e436541ccca",
+      "candidate_working_sha256": "af246a41c5c4b5a7ecd3ae69ff53b2017aff303eb169fbb235e80e77615993fa",
+      "delivery_sha256": "af246a41c5c4b5a7ecd3ae69ff53b2017aff303eb169fbb235e80e77615993fa"
+    },
+    {
+      "path": "apps/electron/src/main/lib/ipc-input-guards.ts",
+      "action": "add",
+      "original_index_blob": "c0bfc72d829cd47b2822bd19be65adb879ecebd4",
+      "candidate_working_sha256": "1936a983d921329914f1c3006d7b0d6fd9c899b5ddbcfe17907742b6b8a123ff",
+      "delivery_sha256": "1936a983d921329914f1c3006d7b0d6fd9c899b5ddbcfe17907742b6b8a123ff"
+    },
+    {
+      "path": "apps/electron/src/main/lib/local-file-protocol.test.ts",
+      "action": "add",
+      "original_index_blob": "85c06b4fb5360c3992d52a56070a4bfb830dcce8",
+      "candidate_working_sha256": "1640fe5affa64f0809f22fb1b80f633dee3f5ee6a05ad0391a4613cceea37aba",
+      "delivery_sha256": "1640fe5affa64f0809f22fb1b80f633dee3f5ee6a05ad0391a4613cceea37aba"
+    },
+    {
+      "path": "apps/electron/src/main/lib/local-file-protocol.ts",
+      "action": "replace",
+      "original_index_blob": "66a76f554d710f708c7854272be491ca2e0133d3",
+      "candidate_working_sha256": "4f17520f6231c5b2afbbcf88838166c05c0dabf0fc3ccb3d00f1ee5a5dc923c2",
+      "delivery_sha256": "4f17520f6231c5b2afbbcf88838166c05c0dabf0fc3ccb3d00f1ee5a5dc923c2"
+    },
+    {
+      "path": "apps/electron/src/main/lib/mcp-configuration-service.ts",
+      "action": "replace",
+      "original_index_blob": "b778d11d1be6a0f5049ab8449ae7c348d87ff28e",
+      "candidate_working_sha256": "d2c83d94cdf0351495d038aac46484ca16b550a31f97c7cd64002b393ed0a775",
+      "delivery_sha256": "d2c83d94cdf0351495d038aac46484ca16b550a31f97c7cd64002b393ed0a775"
+    },
+    {
+      "path": "apps/electron/src/main/lib/mcp-validator.test.ts",
+      "action": "add",
+      "original_index_blob": "85fd400a304a476690faf60c3814da6d1a99ec6f",
+      "candidate_working_sha256": "a9888c7addaca6a694c0de1f84eeeb2d8b514a2f8185687bcb43c89b4822e95e",
+      "delivery_sha256": "a9888c7addaca6a694c0de1f84eeeb2d8b514a2f8185687bcb43c89b4822e95e"
+    },
+    {
+      "path": "apps/electron/src/main/lib/mcp-validator.ts",
+      "action": "replace",
+      "original_index_blob": "049f15116a43b5623ca6dfc8a22065806eee27ed",
+      "candidate_working_sha256": "4914b2d699225b2257cf241de459f5ad412bd0471f51e257545aa5e9fc6e93d9",
+      "delivery_sha256": "4914b2d699225b2257cf241de459f5ad412bd0471f51e257545aa5e9fc6e93d9"
+    },
+    {
+      "path": "apps/electron/src/main/lib/planning-manager.test.ts",
+      "action": "replace",
+      "original_index_blob": "19c7592b8cf9ca5ddc426c83b5df588ef03e1ba7",
+      "candidate_working_sha256": "d7f50bc0a4b291f15807796901d02075601c8abe80eb29ad422a66dd7b98964d",
+      "delivery_sha256": "d7f50bc0a4b291f15807796901d02075601c8abe80eb29ad422a66dd7b98964d"
+    },
+    {
+      "path": "apps/electron/src/main/lib/prompt-assistant-service.test.ts",
+      "action": "add",
+      "original_index_blob": "fd34758dcb26eb680fe92c4357ecb29e6584bff0",
+      "candidate_working_sha256": "becc670ad1460fde86f5e04a0193929a273bf31d612ba7e93723b012234a8cd1",
+      "delivery_sha256": "becc670ad1460fde86f5e04a0193929a273bf31d612ba7e93723b012234a8cd1"
+    },
+    {
+      "path": "apps/electron/src/main/lib/prompt-assistant-service.ts",
+      "action": "add",
+      "original_index_blob": "69493c0daee90ce13e0e1a27a65a15b186f6df60",
+      "candidate_working_sha256": "b23a818700d708a1ddd9be5af29e41fe8e61dbe96ca81dcc05de3f829c1eef21",
+      "delivery_sha256": "b23a818700d708a1ddd9be5af29e41fe8e61dbe96ca81dcc05de3f829c1eef21"
+    },
+    {
+      "path": "apps/electron/src/main/lib/prompt-assistant-validation.ts",
+      "action": "add",
+      "original_index_blob": "337afd8a9912f73ed81ca18714f0467cbb5bad3a",
+      "candidate_working_sha256": "8a1c60309df1f105cee75f1c803e68de6d4dcb24af73aa20c42dbd7857c1917a",
+      "delivery_sha256": "8a1c60309df1f105cee75f1c803e68de6d4dcb24af73aa20c42dbd7857c1917a"
+    },
+    {
+      "path": "apps/electron/src/main/lib/prompt-enhancement-service.ts",
+      "action": "add",
+      "original_index_blob": null,
+      "candidate_working_sha256": "45cc94f0ff5887b259753b941eaf4729958c4e8b37f3f95ec35123dc563a4ddf",
+      "delivery_sha256": "45cc94f0ff5887b259753b941eaf4729958c4e8b37f3f95ec35123dc563a4ddf"
+    },
+    {
+      "path": "apps/electron/src/main/lib/safe-file.test.ts",
+      "action": "add",
+      "original_index_blob": "4d7f7716e12f8450d59acde60f3336c5fb77d818",
+      "candidate_working_sha256": "04043f5e7f978b012304872e3c60ab578e977eadd2fa863631b23316f89100fc",
+      "delivery_sha256": "04043f5e7f978b012304872e3c60ab578e977eadd2fa863631b23316f89100fc"
+    },
+    {
+      "path": "apps/electron/src/main/lib/safe-file.ts",
+      "action": "replace",
+      "original_index_blob": "865414c928f8c021953986fdd21da5dfe57be45e",
+      "candidate_working_sha256": "e12e51134ce8b710b69342feeb136213e07769805bbf8409522925f9d8fa32ad",
+      "delivery_sha256": "e12e51134ce8b710b69342feeb136213e07769805bbf8409522925f9d8fa32ad"
+    },
+    {
+      "path": "apps/electron/src/main/lib/settings-save-error.ts",
+      "action": "add",
+      "original_index_blob": "83d6882e45991658aa5d04a7d7719783fdb1d215",
+      "candidate_working_sha256": "ee5ed026c78c1a6aad85bc42c02b41a3891f6e922f86f87094e52757ff07b067",
+      "delivery_sha256": "ee5ed026c78c1a6aad85bc42c02b41a3891f6e922f86f87094e52757ff07b067"
+    },
+    {
+      "path": "apps/electron/src/main/lib/settings-service.test.ts",
+      "action": "add",
+      "original_index_blob": "5d8fb75589d3a681a14a89277003dc26783eb9ac",
+      "candidate_working_sha256": "05228cfe255481c8007e228184a176a7b7652492e4f6cb71e5f492fe74e26a31",
+      "delivery_sha256": "530c3991530c97dcde72011f49def79d41b11c2bc6dc18dad1b73368b1640f9b"
+    },
+    {
+      "path": "apps/electron/src/main/lib/settings-service.ts",
+      "action": "replace",
+      "original_index_blob": "741693690ee3f0e6c4d9aad16c9c450990ea6cc6",
+      "candidate_working_sha256": "571db7d86df4ace59120dd841722bb1d70d62f8fe77c9fc0120543e822bdc82d",
+      "delivery_sha256": "571db7d86df4ace59120dd841722bb1d70d62f8fe77c9fc0120543e822bdc82d"
+    },
+    {
+      "path": "apps/electron/src/main/lib/system-prompt-manager.ts",
+      "action": "replace",
+      "original_index_blob": "7809959ae20e8a99f6b8170a99d1a15c64e532c2",
+      "candidate_working_sha256": "571d58b32ba3161ff1126963bff94004578903d78f9cdaf6323b84b90c0136f0",
+      "delivery_sha256": "571d58b32ba3161ff1126963bff94004578903d78f9cdaf6323b84b90c0136f0"
+    },
+    {
+      "path": "apps/electron/src/main/lib/title-persistence-privacy.test.ts",
+      "action": "add",
+      "original_index_blob": null,
+      "candidate_working_sha256": "b3954691488c32ff2afc88cbb9a6eb833b282dd7814b1e0d6301f3224194391a",
+      "delivery_sha256": "b3954691488c32ff2afc88cbb9a6eb833b282dd7814b1e0d6301f3224194391a"
+    },
+    {
+      "path": "apps/electron/src/main/lib/updater/update-cache-cleanup.test.ts",
+      "action": "replace",
+      "original_index_blob": "dabbce804ab786c5bcb606cfb9665d20298ef9b5",
+      "candidate_working_sha256": "88965ec1cb8a35d2bc78aa690e91837f4f7f69f697baa67b18f4b9d7d4fbff0c",
+      "delivery_sha256": "88965ec1cb8a35d2bc78aa690e91837f4f7f69f697baa67b18f4b9d7d4fbff0c"
+    },
+    {
+      "path": "apps/electron/src/main/tray.ts",
+      "action": "replace",
+      "original_index_blob": "a77ba7a61ad39929d1728206276c9ca4de3304da",
+      "candidate_working_sha256": "b023793f997f16eaca064c4a85e61a0c9774f46062f3ae93ecbef6d8029c0241",
+      "delivery_sha256": "b023793f997f16eaca064c4a85e61a0c9774f46062f3ae93ecbef6d8029c0241"
+    },
+    {
+      "path": "apps/electron/src/preload/index.ts",
+      "action": "replace",
+      "original_index_blob": "8b620a42439344249a57f83318870ded1fc98539",
+      "candidate_working_sha256": "bf1469a41c5cbdaac8a6615515e0ec04af79219618bf2838c675d5cf1b33c1a1",
+      "delivery_sha256": "bf1469a41c5cbdaac8a6615515e0ec04af79219618bf2838c675d5cf1b33c1a1"
+    },
+    {
+      "path": "apps/electron/src/renderer/App.tsx",
+      "action": "replace",
+      "original_index_blob": "e910e107b672156e5a6d50018226151ac1878dd0",
+      "candidate_working_sha256": "384fcadeb1b6ade07f245ab5fd2e194ff148360b3df1dd2fcd74918a974d1726",
+      "delivery_sha256": "384fcadeb1b6ade07f245ab5fd2e194ff148360b3df1dd2fcd74918a974d1726"
+    },
+    {
+      "path": "apps/electron/src/renderer/atoms/activity-atoms.test.ts",
+      "action": "add",
+      "original_index_blob": "d7edc4ce66e60a6357334b227eb1640e9e2e26b9",
+      "candidate_working_sha256": "7679d826a6916f3049fa36cf7a87d76e76ab93e3f8a79408ff15cd54bf3af53b",
+      "delivery_sha256": "7679d826a6916f3049fa36cf7a87d76e76ab93e3f8a79408ff15cd54bf3af53b"
+    },
+    {
+      "path": "apps/electron/src/renderer/atoms/activity-atoms.ts",
+      "action": "add",
+      "original_index_blob": "20d313923beeffe5f18e2f6ec232a7bc1c4257f2",
+      "candidate_working_sha256": "be035cd0a6a5681b96e3c7fe9bf5c1bae063080128e0a3f9db72f23c0092deb1",
+      "delivery_sha256": "be035cd0a6a5681b96e3c7fe9bf5c1bae063080128e0a3f9db72f23c0092deb1"
+    },
+    {
+      "path": "apps/electron/src/renderer/atoms/agent-atoms.ts",
+      "action": "replace",
+      "original_index_blob": "df2fe70fbf938362886b4ba708d82dce765331bd",
+      "candidate_working_sha256": "3e8976b4ae43a36a18d4da01158e154c09706299b371f6859801a12158cdef9f",
+      "delivery_sha256": "3e8976b4ae43a36a18d4da01158e154c09706299b371f6859801a12158cdef9f"
+    },
+    {
+      "path": "apps/electron/src/renderer/atoms/chat-atoms.ts",
+      "action": "replace",
+      "original_index_blob": "d81b523014d06ae5d541a667367723956eba6299",
+      "candidate_working_sha256": "9c2f77e51342c44a463f4505e62eda414bb1c92490d352d9bf639c0d81c9e811",
+      "delivery_sha256": "9c2f77e51342c44a463f4505e62eda414bb1c92490d352d9bf639c0d81c9e811"
+    },
+    {
+      "path": "apps/electron/src/renderer/atoms/draft-session-atoms.test.ts",
+      "action": "add",
+      "original_index_blob": "8f238313dafd476a9ebd4b5d9f2505ccfbcfc16b",
+      "candidate_working_sha256": "c7bd026c9518e49538434c651d332f5eea85e125d30978a383b984f392036c65",
+      "delivery_sha256": "c7bd026c9518e49538434c651d332f5eea85e125d30978a383b984f392036c65"
+    },
+    {
+      "path": "apps/electron/src/renderer/atoms/draft-session-atoms.ts",
+      "action": "replace",
+      "original_index_blob": "bf9dcfd9e6a073564eed20d3c295ef44d5f83c1c",
+      "candidate_working_sha256": "515fd0ef8dd33ad977f64d05538133a57d2346ebf9a4a8b30a7bae1b791e0f3d",
+      "delivery_sha256": "515fd0ef8dd33ad977f64d05538133a57d2346ebf9a4a8b30a7bae1b791e0f3d"
+    },
+    {
+      "path": "apps/electron/src/renderer/atoms/settings-tab.ts",
+      "action": "replace",
+      "original_index_blob": "ca0d3a7536c09658a7d2c7d60f9d565502c2a032",
+      "candidate_working_sha256": "30a43a150acab5df6fe14512df0c75e3c27d6c81d2a85b757beb0de1f4861fcc",
+      "delivery_sha256": "30a43a150acab5df6fe14512df0c75e3c27d6c81d2a85b757beb0de1f4861fcc"
+    },
+    {
+      "path": "apps/electron/src/renderer/atoms/side-chat-atoms.ts",
+      "action": "add",
+      "original_index_blob": "ff8c2501d534904c1436a26724e713cb0045d39a",
+      "candidate_working_sha256": "d397d82d9fbc02285602d00baa2d1a932337e1a7d6b13fbebfbe132314e7f3e7",
+      "delivery_sha256": "d397d82d9fbc02285602d00baa2d1a932337e1a7d6b13fbebfbe132314e7f3e7"
+    },
+    {
+      "path": "apps/electron/src/renderer/components/agent-skills/McpCard.tsx",
+      "action": "replace",
+      "original_index_blob": "dcaf3601f562b8b299bf8ab54a9e752b0b6da30d",
+      "candidate_working_sha256": "4c83a32492bd20b8c49cae30da5945db3236b8234f7802c0e7f45b7cf6f0e5b4",
+      "delivery_sha256": "4c83a32492bd20b8c49cae30da5945db3236b8234f7802c0e7f45b7cf6f0e5b4"
+    },
+    {
+      "path": "apps/electron/src/renderer/components/agent-skills/McpDetailView.tsx",
+      "action": "replace",
+      "original_index_blob": "7dfca97402b0ff259faf3ee2e800d276ee4737b4",
+      "candidate_working_sha256": "a8e50e854bb3c9e81d5b0b6a3a0e05fd185dfe5dc36f70bd6cf7b320f7633c59",
+      "delivery_sha256": "a8e50e854bb3c9e81d5b0b6a3a0e05fd185dfe5dc36f70bd6cf7b320f7633c59"
+    },
+    {
+      "path": "apps/electron/src/renderer/components/agent/ActivityPanel.test.tsx",
+      "action": "add",
+      "original_index_blob": "4063391493211f36266e0322ca7d4cdbbc7cd310",
+      "candidate_working_sha256": "0c70b24529a8b2316e86e289b0d62f20a187466001cc049c9ac3bd671e9ebd7f",
+      "delivery_sha256": "0c70b24529a8b2316e86e289b0d62f20a187466001cc049c9ac3bd671e9ebd7f"
+    },
+    {
+      "path": "apps/electron/src/renderer/components/agent/ActivityPanel.tsx",
+      "action": "add",
+      "original_index_blob": "b92a671f34c5c6b63bc6d99c8e15fa6455da610d",
+      "candidate_working_sha256": "23927851c127b8712872090dd7f9ed7565c55f6f62eeaae6302c66c7bd414fa1",
+      "delivery_sha256": "23927851c127b8712872090dd7f9ed7565c55f6f62eeaae6302c66c7bd414fa1"
+    },
+    {
+      "path": "apps/electron/src/renderer/components/agent/ActivitySection.tsx",
+      "action": "add",
+      "original_index_blob": "b43ee74f11378025c7d8fae2152f60648d2635f8",
+      "candidate_working_sha256": "a53a5634a476cabfda5b90584157d2cbdb5fba096507c804a8d631f5ad46441b",
+      "delivery_sha256": "a53a5634a476cabfda5b90584157d2cbdb5fba096507c804a8d631f5ad46441b"
+    },
+    {
+      "path": "apps/electron/src/renderer/components/agent/ActivitySessionInsights.tsx",
+      "action": "add",
+      "original_index_blob": "7b797866ae923dec126c7ba08830e871bcc2cb0a",
+      "candidate_working_sha256": "1d1a6af940de747463422237f03d04a2155a7e909a66f55640a2962d288e864b",
+      "delivery_sha256": "1d1a6af940de747463422237f03d04a2155a7e909a66f55640a2962d288e864b"
+    },
+    {
+      "path": "apps/electron/src/renderer/components/agent/AgentBridgePanel.tsx",
+      "action": "add",
+      "original_index_blob": "d814cb5ee77f2c10daa7cc506a48d2f1a513a7b4",
+      "candidate_working_sha256": "d3215c3e4364c28402f9758b02e99e98440a6c3897ef397f6911da25515964c8",
+      "delivery_sha256": "d3215c3e4364c28402f9758b02e99e98440a6c3897ef397f6911da25515964c8"
+    },
+    {
+      "path": "apps/electron/src/renderer/components/agent/AgentMessageQueue.tsx",
+      "action": "replace",
+      "original_index_blob": "9a06834235920e4b27480b5dd15309732bcf32fe",
+      "candidate_working_sha256": "0ac192585229c383f92bc8dcad12548ce476a5a1f1b05b8996c81d16f89505f4",
+      "delivery_sha256": "0ac192585229c383f92bc8dcad12548ce476a5a1f1b05b8996c81d16f89505f4"
+    },
+    {
+      "path": "apps/electron/src/renderer/components/agent/AgentMessages.tsx",
+      "action": "replace",
+      "original_index_blob": "30bb409edea6c53881038d607d9dc22b7d0f831b",
+      "candidate_working_sha256": "919455ff8c229bf2b53bd8b176bb4b79fb98d1b68f8e106eda5963eca52177b9",
+      "delivery_sha256": "919455ff8c229bf2b53bd8b176bb4b79fb98d1b68f8e106eda5963eca52177b9"
+    },
+    {
+      "path": "apps/electron/src/renderer/components/agent/AgentView.tsx",
+      "action": "replace",
+      "original_index_blob": "0c375bf3f24eec6951331d9718f8cc21006c8548",
+      "candidate_working_sha256": "167bf28d01571165814ed6f2f1e79c787853593597e6b7d5436a1b09de0ae6d4",
+      "delivery_sha256": "167bf28d01571165814ed6f2f1e79c787853593597e6b7d5436a1b09de0ae6d4"
+    },
+    {
+      "path": "apps/electron/src/renderer/components/agent/CollapsedDelegatedSessionsPopover.tsx",
+      "action": "replace",
+      "original_index_blob": "0900dae6bc1516b09ad1e7cdba3e54450191f968",
+      "candidate_working_sha256": "086955225f98c9c2d834b2e1c16e35e103cea7df17d53836f5e10d7f22b1724b",
+      "delivery_sha256": "086955225f98c9c2d834b2e1c16e35e103cea7df17d53836f5e10d7f22b1724b"
+    },
+    {
+      "path": "apps/electron/src/renderer/components/agent/ContentBlock.tsx",
+      "action": "replace",
+      "original_index_blob": "c45d5e2111f9b2d7ce130ae41faec47420f9ab57",
+      "candidate_working_sha256": "c582055be532eba050d00c08d8417a2e108a2d81d5629e2fe1e36daaab8e35e6",
+      "delivery_sha256": "c582055be532eba050d00c08d8417a2e108a2d81d5629e2fe1e36daaab8e35e6"
+    },
+    {
+      "path": "apps/electron/src/renderer/components/agent/CreateSubSessionDialog.tsx",
+      "action": "add",
+      "original_index_blob": "e242744632badba112aa4b005fce9457da4ec1af",
+      "candidate_working_sha256": "aae0f9d4e60d96649e17104187d8ebd6eda3086f0b2a112580e9b005364a78f3",
+      "delivery_sha256": "aae0f9d4e60d96649e17104187d8ebd6eda3086f0b2a112580e9b005364a78f3"
+    },
+    {
+      "path": "apps/electron/src/renderer/components/agent/SDKMessageRenderer.tsx",
+      "action": "replace",
+      "original_index_blob": "ef74e658a933bd2373f3a42ad3ce9a7e9201b2e2",
+      "candidate_working_sha256": "e937c8da7ccdf4db01454d5f814155f4cb2eaefb22e181d06b2b13bbf9f92a17",
+      "delivery_sha256": "e937c8da7ccdf4db01454d5f814155f4cb2eaefb22e181d06b2b13bbf9f92a17"
+    },
+    {
+      "path": "apps/electron/src/renderer/components/agent/SideChatView.tsx",
+      "action": "add",
+      "original_index_blob": "18f74a6a00c556da0dabd0fb403b6b8f09aea8f1",
+      "candidate_working_sha256": "38a3f6eb1adc567b7a4c69d599a697991ecc2c16e1f2e2991d0acc47364e11f4",
+      "delivery_sha256": "38a3f6eb1adc567b7a4c69d599a697991ecc2c16e1f2e2991d0acc47364e11f4"
+    },
+    {
+      "path": "apps/electron/src/renderer/components/agent/SidePanel.tsx",
+      "action": "replace",
+      "original_index_blob": "96bd3cd0fe76ceb9204785d69f2cab9d809f253a",
+      "candidate_working_sha256": "2516ff433d6aaa012254cd2f85161dbc67d96461fbf0bbedfeebccef8f32aeb1",
+      "delivery_sha256": "2516ff433d6aaa012254cd2f85161dbc67d96461fbf0bbedfeebccef8f32aeb1"
+    },
+    {
+      "path": "apps/electron/src/renderer/components/agent/activity-panel-data.test.ts",
+      "action": "add",
+      "original_index_blob": "ca888dfdef6e19db249dc5b681b3b94a6d210c12",
+      "candidate_working_sha256": "d2eebbaff91b6aa0d26db8af5a8c794953ca911d1dcec4865e1c86a404dc7b59",
+      "delivery_sha256": "d2eebbaff91b6aa0d26db8af5a8c794953ca911d1dcec4865e1c86a404dc7b59"
+    },
+    {
+      "path": "apps/electron/src/renderer/components/agent/activity-panel-data.ts",
+      "action": "add",
+      "original_index_blob": "58e51ef4645feb9935f506b6372b415cd4bbe67c",
+      "candidate_working_sha256": "ed26738694b825d970c8b3639371897e82c3ceeee010c00927fb069b4a75364b",
+      "delivery_sha256": "ed26738694b825d970c8b3639371897e82c3ceeee010c00927fb069b4a75364b"
+    },
+    {
+      "path": "apps/electron/src/renderer/components/agent/focus-agent-input.ts",
+      "action": "add",
+      "original_index_blob": "78d2fc1de062d19004116b05f2347b8ecd823d41",
+      "candidate_working_sha256": "b53fda8c173a7fee7b33cdaef19ef9c0e5ccfd8925f751a8bbb5513438eb1d2f",
+      "delivery_sha256": "b53fda8c173a7fee7b33cdaef19ef9c0e5ccfd8925f751a8bbb5513438eb1d2f"
+    },
+    {
+      "path": "apps/electron/src/renderer/components/agent/task-progress.test.ts",
+      "action": "replace",
+      "original_index_blob": "6ffb47638f128e8edf1c50d21c8088ac1f6cf95c",
+      "candidate_working_sha256": "3c4510741e91dcc06152d2a80ce6bb25390119f14ea7994cae49a2a2951dbbd4",
+      "delivery_sha256": "3c4510741e91dcc06152d2a80ce6bb25390119f14ea7994cae49a2a2951dbbd4"
+    },
+    {
+      "path": "apps/electron/src/renderer/components/agent/tool-phrase.ts",
+      "action": "replace",
+      "original_index_blob": "6cd3dd370bbcbd702408fc6a38d7a28152f8f4b9",
+      "candidate_working_sha256": "c86f89a2f7198b1d1da2c0d0fe4cd041a57ad635f3ce3484835e8786c8c8e770",
+      "delivery_sha256": "c86f89a2f7198b1d1da2c0d0fe4cd041a57ad635f3ce3484835e8786c8c8e770"
+    },
+    {
+      "path": "apps/electron/src/renderer/components/agent/tool-result-renderers/index.tsx",
+      "action": "replace",
+      "original_index_blob": "4d59c95575a7c07ac1c8e699e83cb12d6d894418",
+      "candidate_working_sha256": "a05308618d9f19c5c19c4f8069b925b14a13a7ae5092a26ec12bc991cd502d2d",
+      "delivery_sha256": "a05308618d9f19c5c19c4f8069b925b14a13a7ae5092a26ec12bc991cd502d2d"
+    },
+    {
+      "path": "apps/electron/src/renderer/components/agent/tool-result-renderers/session-handoff-result-parse.test.ts",
+      "action": "add",
+      "original_index_blob": "ad2a65f6255345491b746fb7d10d74d60318033f",
+      "candidate_working_sha256": "35efc17764f90f2284ab50f277ff04072565f8f0442e56293d248e687dd37cdd",
+      "delivery_sha256": "35efc17764f90f2284ab50f277ff04072565f8f0442e56293d248e687dd37cdd"
+    },
+    {
+      "path": "apps/electron/src/renderer/components/agent/tool-result-renderers/session-handoff-result-parse.ts",
+      "action": "add",
+      "original_index_blob": "4591e5366cbbea53ba583660352cf3ac8509d06b",
+      "candidate_working_sha256": "3b22c98dbea1e51324c56f50109eecfac43c2e4635b5454ec9da32dcff44886b",
+      "delivery_sha256": "3b22c98dbea1e51324c56f50109eecfac43c2e4635b5454ec9da32dcff44886b"
+    },
+    {
+      "path": "apps/electron/src/renderer/components/agent/tool-result-renderers/session-handoff-result.tsx",
+      "action": "add",
+      "original_index_blob": "450b197f02871479238686f6e89b6d9bdd94413b",
+      "candidate_working_sha256": "68838b8c116805afacd12829336cc8905e90f2397b3288503aa79c9042200402",
+      "delivery_sha256": "68838b8c116805afacd12829336cc8905e90f2397b3288503aa79c9042200402"
+    },
+    {
+      "path": "apps/electron/src/renderer/components/ai-elements/InputToolbarOverflow.tsx",
+      "action": "replace",
+      "original_index_blob": "b8804e7c49b66eea05dfe5cef5f0accd997ae925",
+      "candidate_working_sha256": "cc6b1cfac3eebe28ed2afde7ee94d842a6c3200dba23617fc4ba05aa18924c11",
+      "delivery_sha256": "cc6b1cfac3eebe28ed2afde7ee94d842a6c3200dba23617fc4ba05aa18924c11"
+    },
+    {
+      "path": "apps/electron/src/renderer/components/ai-elements/PromptEnhanceButton.tsx",
+      "action": "add",
+      "original_index_blob": null,
+      "candidate_working_sha256": "0581184fc9ce8c0c03ee950a0453ef3c1e916aa4e87d8140cd5b69118aa0ed9c",
+      "delivery_sha256": "0581184fc9ce8c0c03ee950a0453ef3c1e916aa4e87d8140cd5b69118aa0ed9c"
+    },
+    {
+      "path": "apps/electron/src/renderer/components/ai-elements/rich-text-input.tsx",
+      "action": "replace",
+      "original_index_blob": "f297a0b858ac0c83752ff0487792bea7111b246d",
+      "candidate_working_sha256": "975df52cb2f72d227a2e7234d2c38797f1ad3fd66c594fb1cc54507f0331903b",
+      "delivery_sha256": "975df52cb2f72d227a2e7234d2c38797f1ad3fd66c594fb1cc54507f0331903b"
+    },
+    {
+      "path": "apps/electron/src/renderer/components/ai-elements/scroll-minimap.tsx",
+      "action": "replace",
+      "original_index_blob": "d5807d91ab2f469082542d92531b5bfc359e99b8",
+      "candidate_working_sha256": "8066b446e8a55aa6cb2b5ba2fabe09c18f25a035b0a307961ae3ac9222cb7697",
+      "delivery_sha256": "8066b446e8a55aa6cb2b5ba2fabe09c18f25a035b0a307961ae3ac9222cb7697"
+    },
+    {
+      "path": "apps/electron/src/renderer/components/app-shell/AppShell.tsx",
+      "action": "replace",
+      "original_index_blob": "a0b002a6f5921d8e0d7f103d86d4991380be1990",
+      "candidate_working_sha256": "7effc0011bd1cf4d5655a4287c15eb727acb4844de1e604acc671334b2f92f4f",
+      "delivery_sha256": "7effc0011bd1cf4d5655a4287c15eb727acb4844de1e604acc671334b2f92f4f"
+    },
+    {
+      "path": "apps/electron/src/renderer/components/app-shell/LeftSidebar.tsx",
+      "action": "replace",
+      "original_index_blob": "9a4cd3d29a162a8f37c8f5d94b895f6e93838e12",
+      "candidate_working_sha256": "0c1dfc0b694813e71ac6f033e7838761face563815918316421447e364db5752",
+      "delivery_sha256": "0c1dfc0b694813e71ac6f033e7838761face563815918316421447e364db5752"
+    },
+    {
+      "path": "apps/electron/src/renderer/components/app-shell/RightSidePanel.tsx",
+      "action": "replace",
+      "original_index_blob": "d629627ce1645be2d42c2b6ad9876bac4186bea5",
+      "candidate_working_sha256": "6f0b81d1472567c8d2697d7c8a3549028abc71261ad50008a2fb6dbf07a53a8e",
+      "delivery_sha256": "6f0b81d1472567c8d2697d7c8a3549028abc71261ad50008a2fb6dbf07a53a8e"
+    },
+    {
+      "path": "apps/electron/src/renderer/components/app-shell/SearchDialog.tsx",
+      "action": "replace",
+      "original_index_blob": "9798f94ffb50875a65178ccb7562bb232cc9d80c",
+      "candidate_working_sha256": "a181fedda3a5cf7de646b5d04f8159e1c727d7ff77ae3c6f79aac26483c3f8a6",
+      "delivery_sha256": "a181fedda3a5cf7de646b5d04f8159e1c727d7ff77ae3c6f79aac26483c3f8a6"
+    },
+    {
+      "path": "apps/electron/src/renderer/components/app-shell/standalone-chat-entry.test.tsx",
+      "action": "add",
+      "original_index_blob": null,
+      "candidate_working_sha256": "150c1f2157a7e1023c3cae78179e6a39aedd9876f0458ee24feb714222605cb8",
+      "delivery_sha256": "150c1f2157a7e1023c3cae78179e6a39aedd9876f0458ee24feb714222605cb8"
+    },
+    {
+      "path": "apps/electron/src/renderer/components/chat/AgentRecommendBanner.tsx",
+      "action": "replace",
+      "original_index_blob": "2f4e5187b4087460da506eaddcc4c6aa33d35eb6",
+      "candidate_working_sha256": "1527699aa2ab167d24051030c4bd6387d980e1d7e66ed54e3ebda820057ea06d",
+      "delivery_sha256": "1527699aa2ab167d24051030c4bd6387d980e1d7e66ed54e3ebda820057ea06d"
+    },
+    {
+      "path": "apps/electron/src/renderer/components/chat/ChatInput.tsx",
+      "action": "replace",
+      "original_index_blob": "4eb459eafcf55fc128a87b9f41534e26ad005704",
+      "candidate_working_sha256": "2756e6c7e4544cb3d12e639b5c8e26d7844b5076a717df97a74fe93a41d4b92e",
+      "delivery_sha256": "2756e6c7e4544cb3d12e639b5c8e26d7844b5076a717df97a74fe93a41d4b92e"
+    },
+    {
+      "path": "apps/electron/src/renderer/components/chat/ChatMessageItem.tsx",
+      "action": "replace",
+      "original_index_blob": "4df1d48c780b95fd4ae81c9045a9f703e14483ab",
+      "candidate_working_sha256": "8b99b24e14c6a36df7b29af2eac3d4a1f85227082b0e2a37ec64a1d5daa61f3f",
+      "delivery_sha256": "8b99b24e14c6a36df7b29af2eac3d4a1f85227082b0e2a37ec64a1d5daa61f3f"
+    },
+    {
+      "path": "apps/electron/src/renderer/components/chat/ChatMessages.tsx",
+      "action": "replace",
+      "original_index_blob": "605c5dfa3d5ee66e8171c62274159658a29bcce5",
+      "candidate_working_sha256": "7e63e85cb5ae238caa12368252792e1f465fe61c4af9826826bfdb81a591650a",
+      "delivery_sha256": "7e63e85cb5ae238caa12368252792e1f465fe61c4af9826826bfdb81a591650a"
+    },
+    {
+      "path": "apps/electron/src/renderer/components/chat/ChatView.log-privacy.test.tsx",
+      "action": "add",
+      "original_index_blob": null,
+      "candidate_working_sha256": "4d7c622d43d7c3fdb5044295a9e35775b829f133c86f365ad726394662115563",
+      "delivery_sha256": "4d7c622d43d7c3fdb5044295a9e35775b829f133c86f365ad726394662115563"
+    },
+    {
+      "path": "apps/electron/src/renderer/components/chat/ChatView.tsx",
+      "action": "replace",
+      "original_index_blob": "9e4d5fb8be51d222bf095c67a677bf9dc4d5df45",
+      "candidate_working_sha256": "8e30de66d0d6986de9252082c87cbe47189bafb369434e8327562ee802728f4f",
+      "delivery_sha256": "8e30de66d0d6986de9252082c87cbe47189bafb369434e8327562ee802728f4f"
+    },
+    {
+      "path": "apps/electron/src/renderer/components/chat/ModelSelector.tsx",
+      "action": "replace",
+      "original_index_blob": "ed683fa4a9f38c3f0111a41897e70744079e9b5a",
+      "candidate_working_sha256": "36b0ac655f6534003fd7ab6d103935d078e7603a9c40a74f10d305cf24accc60",
+      "delivery_sha256": "36b0ac655f6534003fd7ab6d103935d078e7603a9c40a74f10d305cf24accc60"
+    },
+    {
+      "path": "apps/electron/src/renderer/components/chat/ParallelChatMessages.tsx",
+      "action": "replace",
+      "original_index_blob": "2cb8a96d2845779d64ba9a8870eb92e2ce909bc0",
+      "candidate_working_sha256": "d09e794dfc65342ada0c3031210e4715cc754594e5f703cff67efe3e4f00de79",
+      "delivery_sha256": "d09e794dfc65342ada0c3031210e4715cc754594e5f703cff67efe3e4f00de79"
+    },
+    {
+      "path": "apps/electron/src/renderer/components/chat/PromptEditorSidebar.tsx",
+      "action": "replace",
+      "original_index_blob": "e34c2353d6269ce40add339a37e4f9774338da1b",
+      "candidate_working_sha256": "af2445fe053871ff5fad3b0a58c1d40874d8a0aff4f4497b0998f90841887884",
+      "delivery_sha256": "af2445fe053871ff5fad3b0a58c1d40874d8a0aff4f4497b0998f90841887884"
+    },
+    {
+      "path": "apps/electron/src/renderer/components/chat/ThinkingLevelSwitcher.tsx",
+      "action": "add",
+      "original_index_blob": "7eb43d72d118a8b8204f1b7b4bff3c23e03f46e3",
+      "candidate_working_sha256": "3fb73db2f08c25f5d48814d967303f6b953d8261c4daaeb49375d0acb6091819",
+      "delivery_sha256": "3fb73db2f08c25f5d48814d967303f6b953d8261c4daaeb49375d0acb6091819"
+    },
+    {
+      "path": "apps/electron/src/renderer/components/chat/focus-chat-input.ts",
+      "action": "replace",
+      "original_index_blob": "dc4f0c7c128865e07f59f80f3595e011ceaeb25e",
+      "candidate_working_sha256": "a286b9131a23bb87372151108dc4c8a96cd9fdc7bdc6cf821e43e0f885692626",
+      "delivery_sha256": "a286b9131a23bb87372151108dc4c8a96cd9fdc7bdc6cf821e43e0f885692626"
+    },
+    {
+      "path": "apps/electron/src/renderer/components/chat/model-selector-thinking.test.ts",
+      "action": "add",
+      "original_index_blob": "a0a47e9fb7f3f3f8127834f3696cd2e470c2998c",
+      "candidate_working_sha256": "b02cb9f227c97a29628a46f907101d7a475d0364720f6f1955153d4f4c10c418",
+      "delivery_sha256": "b02cb9f227c97a29628a46f907101d7a475d0364720f6f1955153d4f4c10c418"
+    },
+    {
+      "path": "apps/electron/src/renderer/components/diff/DiffPanelTabBar.tsx",
+      "action": "replace",
+      "original_index_blob": "0da4e5b76d290abb2fcdfe86fb11b327c6ea0c5d",
+      "candidate_working_sha256": "038b44501445249d2df43288b46a9109b749431eeb6d2dd982553d92abcdd1d8",
+      "delivery_sha256": "038b44501445249d2df43288b46a9109b749431eeb6d2dd982553d92abcdd1d8"
+    },
+    {
+      "path": "apps/electron/src/renderer/components/diff/DiffTabContent.tsx",
+      "action": "replace",
+      "original_index_blob": "2a897ec9c80127419a6fb483edb841d2f0ab729e",
+      "candidate_working_sha256": "65669c80c05234349eacba220214c230d46aead4ac17fcbe212a50ba4559a89d",
+      "delivery_sha256": "65669c80c05234349eacba220214c230d46aead4ac17fcbe212a50ba4559a89d"
+    },
+    {
+      "path": "apps/electron/src/renderer/components/quick-task/QuickTaskApp.tsx",
+      "action": "replace",
+      "original_index_blob": "222120b77b02826c1b84acf370052de99c745b31",
+      "candidate_working_sha256": "da52096741b4c37d2b96937a274a8bf1916ba791c139f144fdad58756980c234",
+      "delivery_sha256": "da52096741b4c37d2b96937a274a8bf1916ba791c139f144fdad58756980c234"
+    },
+    {
+      "path": "apps/electron/src/renderer/components/selection/SelectionActionPopover.tsx",
+      "action": "replace",
+      "original_index_blob": "07cf449dd01cdde89d792bb5073f531fa179627b",
+      "candidate_working_sha256": "24baa7addd50cb5720524189fee4a4426c27daa47b0f44aa4cb7883543d91cf5",
+      "delivery_sha256": "24baa7addd50cb5720524189fee4a4426c27daa47b0f44aa4cb7883543d91cf5"
+    },
+    {
+      "path": "apps/electron/src/renderer/components/settings/McpServerForm.tsx",
+      "action": "replace",
+      "original_index_blob": "8ed6f12aab7902d3fe0f7ca9da2fc055865ade4d",
+      "candidate_working_sha256": "b7bbcf6a676606dd4ed303622b9af5a6092a486c1f61957d450737419384e9e8",
+      "delivery_sha256": "b7bbcf6a676606dd4ed303622b9af5a6092a486c1f61957d450737419384e9e8"
+    },
+    {
+      "path": "apps/electron/src/renderer/components/settings/SettingsPanel.tsx",
+      "action": "replace",
+      "original_index_blob": "5a08ca45a15c8b2a455006f78928b436f44ce8f5",
+      "candidate_working_sha256": "713faf70dccc8ed6c309663376945743f7151fb01e96358eece2f36d182a3ad5",
+      "delivery_sha256": "713faf70dccc8ed6c309663376945743f7151fb01e96358eece2f36d182a3ad5"
+    },
+    {
+      "path": "apps/electron/src/renderer/components/shortcuts/FaqDialog.tsx",
+      "action": "replace",
+      "original_index_blob": "096c0a7fc38be906e3e56ad4138fb7366450c8da",
+      "candidate_working_sha256": "94d411ae4655a6e0ae62720b7506802d22403f9f8414ed82ef6e80c65e25b7c3",
+      "delivery_sha256": "94d411ae4655a6e0ae62720b7506802d22403f9f8414ed82ef6e80c65e25b7c3"
+    },
+    {
+      "path": "apps/electron/src/renderer/components/shortcuts/GlobalShortcuts.tsx",
+      "action": "replace",
+      "original_index_blob": "d8ef49b2031382fd5a552c5b9a81bb0b10ab7f34",
+      "candidate_working_sha256": "8e73b2aaa38a5b17ff34a28abae42eca7003d97703f999a36dc4b7f93c6e0245",
+      "delivery_sha256": "8e73b2aaa38a5b17ff34a28abae42eca7003d97703f999a36dc4b7f93c6e0245"
+    },
+    {
+      "path": "apps/electron/src/renderer/components/shortcuts/faq-content.ts",
+      "action": "add",
+      "original_index_blob": null,
+      "candidate_working_sha256": "8461467a5e27e9286bccfe61cd9e677d52ba3c69061bd899c3e4b3e334321f8c",
+      "delivery_sha256": "8461467a5e27e9286bccfe61cd9e677d52ba3c69061bd899c3e4b3e334321f8c"
+    },
+    {
+      "path": "apps/electron/src/renderer/components/tabs/TabBar.tsx",
+      "action": "replace",
+      "original_index_blob": "bd84dd79ae29f98af6c19c338d6dca6b469475da",
+      "candidate_working_sha256": "ef19162447c3fce5243c14f30fcb8b4bfa86fe632a4e12aef92e08665acb437a",
+      "delivery_sha256": "ef19162447c3fce5243c14f30fcb8b4bfa86fe632a4e12aef92e08665acb437a"
+    },
+    {
+      "path": "apps/electron/src/renderer/components/tabs/TabContent.test.tsx",
+      "action": "add",
+      "original_index_blob": null,
+      "candidate_working_sha256": "8fa1efa4d413ff797392d74721ec3a09f380cee8095c76cbe5fecdc6a1d8e617",
+      "delivery_sha256": "8fa1efa4d413ff797392d74721ec3a09f380cee8095c76cbe5fecdc6a1d8e617"
+    },
+    {
+      "path": "apps/electron/src/renderer/components/tabs/TabContent.tsx",
+      "action": "replace",
+      "original_index_blob": "88f6e9a3ff9bb4ddde749fee788848d701fec22d",
+      "candidate_working_sha256": "78792bc4d68b0cc60fabff78543e02442052113658c9e1331fbb3ab8d0a7307d",
+      "delivery_sha256": "78792bc4d68b0cc60fabff78543e02442052113658c9e1331fbb3ab8d0a7307d"
+    },
+    {
+      "path": "apps/electron/src/renderer/components/tabs/TabSwitcher.tsx",
+      "action": "replace",
+      "original_index_blob": "a294fabc83d43fc9748684c9bcc8836f9925cab8",
+      "candidate_working_sha256": "1107f8f16406198ee62171b77fd00ecd38d513a775d0983f402e19696c8e55be",
+      "delivery_sha256": "1107f8f16406198ee62171b77fd00ecd38d513a775d0983f402e19696c8e55be"
+    },
+    {
+      "path": "apps/electron/src/renderer/components/vault/VaultView.tsx",
+      "action": "replace",
+      "original_index_blob": "db58ec58f7ef36528b5c9791572374985162a39c",
+      "candidate_working_sha256": "a3813f291f3f7eb0017b655aa1f8942a944f8b6ef9ba272ccd04bfd9788671a8",
+      "delivery_sha256": "a3813f291f3f7eb0017b655aa1f8942a944f8b6ef9ba272ccd04bfd9788671a8"
+    },
+    {
+      "path": "apps/electron/src/renderer/components/welcome/ConversationModeSwitcher.tsx",
+      "action": "add",
+      "original_index_blob": "0d5d2c128a3365b920c7ab201115b2fce53ef38a",
+      "candidate_working_sha256": "982001f576827a8344f9cbff751a8df8220bc5fb099c005c7c21ea4c8ba631a3",
+      "delivery_sha256": "982001f576827a8344f9cbff751a8df8220bc5fb099c005c7c21ea4c8ba631a3"
+    },
+    {
+      "path": "apps/electron/src/renderer/components/welcome/WelcomeEmptyState.tsx",
+      "action": "replace",
+      "original_index_blob": "671c129baeaa8edceea6e2109d6e78f5bca3db6f",
+      "candidate_working_sha256": "5b383ad6779ae53bd804fcb780421ea56163d716c6e838b72cc605854580cb57",
+      "delivery_sha256": "5b383ad6779ae53bd804fcb780421ea56163d716c6e838b72cc605854580cb57"
+    },
+    {
+      "path": "apps/electron/src/renderer/components/welcome/WelcomeView.tsx",
+      "action": "replace",
+      "original_index_blob": "7ebdc766749a6818d65515dde364697066a55142",
+      "candidate_working_sha256": "2932dc16958b0607dfcaf4785ef18a46ce9162e24ad9659e95ceba13a0377871",
+      "delivery_sha256": "2932dc16958b0607dfcaf4785ef18a46ce9162e24ad9659e95ceba13a0377871"
+    },
+    {
+      "path": "apps/electron/src/renderer/contexts/conversation-mode.test.tsx",
+      "action": "add",
+      "original_index_blob": "74bb382a2f266a5a89ec038f5f5f043823ab1441",
+      "candidate_working_sha256": "a3b93d57371e18c79ddb4f2dc95c93e7d6f27e22d8ae02d4c84eef200af8e895",
+      "delivery_sha256": "a3b93d57371e18c79ddb4f2dc95c93e7d6f27e22d8ae02d4c84eef200af8e895"
+    },
+    {
+      "path": "apps/electron/src/renderer/contexts/conversation-mode.tsx",
+      "action": "add",
+      "original_index_blob": "8a562cab307cf8bab4b42cdf995b8f79fa2eae2f",
+      "candidate_working_sha256": "a33fce31fdc5c0ec454f5a53fad683f91dd3d532008fd418fc8d812ea2071eac",
+      "delivery_sha256": "a33fce31fdc5c0ec454f5a53fad683f91dd3d532008fd418fc8d812ea2071eac"
+    },
+    {
+      "path": "apps/electron/src/renderer/hooks/global-chat-title-privacy.test.tsx",
+      "action": "add",
+      "original_index_blob": null,
+      "candidate_working_sha256": "da0b0495bd94074d6d0fd488cf1565ae05f69e56dac5c0ccc85df50a32ea138c",
+      "delivery_sha256": "da0b0495bd94074d6d0fd488cf1565ae05f69e56dac5c0ccc85df50a32ea138c"
+    },
+    {
+      "path": "apps/electron/src/renderer/hooks/main-area-entry.test.tsx",
+      "action": "add",
+      "original_index_blob": null,
+      "candidate_working_sha256": "a54e0e904596cf890fbf31afff1986e988ee3cf0d64bb619ea1a7ddf82269433",
+      "delivery_sha256": "a54e0e904596cf890fbf31afff1986e988ee3cf0d64bb619ea1a7ddf82269433"
+    },
+    {
+      "path": "apps/electron/src/renderer/hooks/useCloseTab.tsx",
+      "action": "replace",
+      "original_index_blob": "912a30196e5d84a824fe31278f7cd1515c9c1302",
+      "candidate_working_sha256": "ae9d8c1be7d445a369a8d8533ee4bc909d512c249afbe24b1f66e9660e2d8615",
+      "delivery_sha256": "ae9d8c1be7d445a369a8d8533ee4bc909d512c249afbe24b1f66e9660e2d8615"
+    },
+    {
+      "path": "apps/electron/src/renderer/hooks/useGlobalAgentListeners.ts",
+      "action": "replace",
+      "original_index_blob": "5817f18612653d971350fd0a2b53fc94822a4ccc",
+      "candidate_working_sha256": "4035118659b4c5de5aae0a7eca0539b09b2cf9261685871d17ab720f1ed633e4",
+      "delivery_sha256": "4035118659b4c5de5aae0a7eca0539b09b2cf9261685871d17ab720f1ed633e4"
+    },
+    {
+      "path": "apps/electron/src/renderer/hooks/useGlobalChatListeners.ts",
+      "action": "replace",
+      "original_index_blob": "e492733d6914c4a31679624b90201f393259f8cc",
+      "candidate_working_sha256": "1614cdef543525599bb00ce528d715265f2c505beb56ac93c10ea8c61d8c6bbd",
+      "delivery_sha256": "1614cdef543525599bb00ce528d715265f2c505beb56ac93c10ea8c61d8c6bbd"
+    },
+    {
+      "path": "apps/electron/src/renderer/hooks/useOpenSession.ts",
+      "action": "replace",
+      "original_index_blob": "578b6538d894ab1289b387fbca0c7eb7befd2464",
+      "candidate_working_sha256": "c7c2e3e7222ea2ee9831fb138b7edbf36b664cd1a1e85e694598f2e2b27378d6",
+      "delivery_sha256": "c7c2e3e7222ea2ee9831fb138b7edbf36b664cd1a1e85e694598f2e2b27378d6"
+    },
+    {
+      "path": "apps/electron/src/renderer/hooks/useSyncActiveTabSideEffects.ts",
+      "action": "replace",
+      "original_index_blob": "50bf6c4c58c800361054c819c67decacf3828be9",
+      "candidate_working_sha256": "9db0f05278f58aaf38635fceed0ca3f8ea498aa8acbb7629718bdcd6507f0fd7",
+      "delivery_sha256": "9db0f05278f58aaf38635fceed0ca3f8ea498aa8acbb7629718bdcd6507f0fd7"
+    },
+    {
+      "path": "apps/electron/src/renderer/lib/activity-session-actions.test.ts",
+      "action": "add",
+      "original_index_blob": "957deccefeba52ba9e7a4ddc5bcd4480fdc87430",
+      "candidate_working_sha256": "aedbf025aaa1868142d917b53c795537342262fb49bb8ba6f4d914b109104767",
+      "delivery_sha256": "aedbf025aaa1868142d917b53c795537342262fb49bb8ba6f4d914b109104767"
+    },
+    {
+      "path": "apps/electron/src/renderer/lib/activity-session-actions.ts",
+      "action": "add",
+      "original_index_blob": "2b3869cb9e7213de901786396e68ba1172e244c0",
+      "candidate_working_sha256": "69ee046a7de87a779ed57c51e4ec8095dfbee3432325ce7b1c8c2c97350fc85c",
+      "delivery_sha256": "69ee046a7de87a779ed57c51e4ec8095dfbee3432325ce7b1c8c2c97350fc85c"
+    },
+    {
+      "path": "apps/electron/src/renderer/lib/agent-session-list.test.ts",
+      "action": "add",
+      "original_index_blob": "5cbc324be5f470e5c3d9f0bfc10e22042c3bb6ba",
+      "candidate_working_sha256": "74619f834eaaaf968860b630d046f28cc32766d9024cf7937bbcdadca67f69e9",
+      "delivery_sha256": "74619f834eaaaf968860b630d046f28cc32766d9024cf7937bbcdadca67f69e9"
+    },
+    {
+      "path": "apps/electron/src/renderer/lib/agent-session-list.ts",
+      "action": "replace",
+      "original_index_blob": "b44d52ebbde95172f849fcbb0d682401a6747b54",
+      "candidate_working_sha256": "41fc658f1561e6957c07c405434dd0a2106105b74520cca4972ab369e55f1311",
+      "delivery_sha256": "41fc658f1561e6957c07c405434dd0a2106105b74520cca4972ab369e55f1311"
+    },
+    {
+      "path": "apps/electron/src/renderer/lib/chat-navigation.test.ts",
+      "action": "add",
+      "original_index_blob": "69b3f898cc4132a9e6bbd9591510ef835a8214ff",
+      "candidate_working_sha256": "125fd21045d490e337ba2aa173b09a0895de2500876a132850ac125192303c76",
+      "delivery_sha256": "125fd21045d490e337ba2aa173b09a0895de2500876a132850ac125192303c76"
+    },
+    {
+      "path": "apps/electron/src/renderer/lib/chat-navigation.ts",
+      "action": "add",
+      "original_index_blob": "7780b500a2798a144a2d74c6cdf5786d0bc56aad",
+      "candidate_working_sha256": "84b9cce03a523b72fd3b81ca517d78cba8c642a9445702a5c80f237249bf9403",
+      "delivery_sha256": "84b9cce03a523b72fd3b81ca517d78cba8c642a9445702a5c80f237249bf9403"
+    },
+    {
+      "path": "apps/electron/src/renderer/lib/composer-layout.test.ts",
+      "action": "add",
+      "original_index_blob": "05d4b7f0163de7d6860c5b5c5af04aaa704bd660",
+      "candidate_working_sha256": "cf74c2037e8cc5429ec7ce36c83c4a8e5cbe2bb4ee64fd6d66bf9546f18f673b",
+      "delivery_sha256": "cf74c2037e8cc5429ec7ce36c83c4a8e5cbe2bb4ee64fd6d66bf9546f18f673b"
+    },
+    {
+      "path": "apps/electron/src/renderer/lib/composer-layout.ts",
+      "action": "add",
+      "original_index_blob": "44e534597a5331d30fd2327717d1ff2d4478fcaf",
+      "candidate_working_sha256": "6dfa32185fb012e546eac2ab256bb5000af1e59aa7da781b3d972bdcd8e78bae",
+      "delivery_sha256": "6dfa32185fb012e546eac2ab256bb5000af1e59aa7da781b3d972bdcd8e78bae"
+    },
+    {
+      "path": "apps/electron/src/renderer/lib/main-area-navigation.test.ts",
+      "action": "add",
+      "original_index_blob": null,
+      "candidate_working_sha256": "73a0c71d1725df715203c87f0bb4aef57781e114164dc56ddd297061ea6a122e",
+      "delivery_sha256": "73a0c71d1725df715203c87f0bb4aef57781e114164dc56ddd297061ea6a122e"
+    },
+    {
+      "path": "apps/electron/src/renderer/lib/main-area-navigation.ts",
+      "action": "add",
+      "original_index_blob": null,
+      "candidate_working_sha256": "1a22bf89c7e180d8b20a5248efcaa5a2d14c13b6c8c7f1708a6f0d364eea4655",
+      "delivery_sha256": "1a22bf89c7e180d8b20a5248efcaa5a2d14c13b6c8c7f1708a6f0d364eea4655"
+    },
+    {
+      "path": "apps/electron/src/renderer/lib/model-logo.ts",
+      "action": "replace",
+      "original_index_blob": "b988df78d69adbfbe36c3630d2a95e66c8a6685b",
+      "candidate_working_sha256": "73941fe6059d5eabb0b35af5859c387a7d1ce753a06f15fa3839a88e59713aa8",
+      "delivery_sha256": "73941fe6059d5eabb0b35af5859c387a7d1ce753a06f15fa3839a88e59713aa8"
+    },
+    {
+      "path": "apps/electron/src/renderer/lib/prompt-enhancement-context.test.ts",
+      "action": "add",
+      "original_index_blob": null,
+      "candidate_working_sha256": "d345c7088b4df7c6a013e65952ecf11513059b8e067d2d46664f5e5bc50f7158",
+      "delivery_sha256": "d345c7088b4df7c6a013e65952ecf11513059b8e067d2d46664f5e5bc50f7158"
+    },
+    {
+      "path": "apps/electron/src/renderer/lib/prompt-enhancement-context.ts",
+      "action": "add",
+      "original_index_blob": null,
+      "candidate_working_sha256": "11d49bd07ae8b19001ca1a7fe4c1060679ea8cab28f70a537f46617ec37bea2f",
+      "delivery_sha256": "11d49bd07ae8b19001ca1a7fe4c1060679ea8cab28f70a537f46617ec37bea2f"
+    },
+    {
+      "path": "apps/electron/src/renderer/lib/shortcut-defaults.ts",
+      "action": "replace",
+      "original_index_blob": "e27eeca9c91223a090d2ccbddb3101beb8e931e7",
+      "candidate_working_sha256": "891f50cd9f474a7f19e397b44263e150bea6fb489e7170fcec27275ade178112",
+      "delivery_sha256": "891f50cd9f474a7f19e397b44263e150bea6fb489e7170fcec27275ade178112"
+    },
+    {
+      "path": "apps/electron/src/renderer/lib/side-chat.test.ts",
+      "action": "add",
+      "original_index_blob": "ca7eac904ae799b191d42885b64d4a0a0e0fbaee",
+      "candidate_working_sha256": "9fcc39602eca810df3bcadeb10e2f34ee2e23a6a0a19a5fc3ae66ceee55c2919",
+      "delivery_sha256": "9fcc39602eca810df3bcadeb10e2f34ee2e23a6a0a19a5fc3ae66ceee55c2919"
+    },
+    {
+      "path": "apps/electron/src/renderer/lib/side-chat.ts",
+      "action": "replace",
+      "original_index_blob": "cc81da3480f3fa042f3e8ed805a5d0acb9518832",
+      "candidate_working_sha256": "0cb560543c940a4247ab14f104706fa737d27768b88f86b941e377e704f3dc52",
+      "delivery_sha256": "0cb560543c940a4247ab14f104706fa737d27768b88f86b941e377e704f3dc52"
+    },
+    {
+      "path": "apps/electron/src/renderer/lib/stop-generation-target.ts",
+      "action": "replace",
+      "original_index_blob": "829e252e78e3065a4552fc26d0adfd5f8cf6361a",
+      "candidate_working_sha256": "7e585c2e1f457f263a8a96403084f0ee0b0ee40176bb5f25f4e5e28f7bae517a",
+      "delivery_sha256": "7e585c2e1f457f263a8a96403084f0ee0b0ee40176bb5f25f4e5e28f7bae517a"
+    },
+    {
+      "path": "apps/electron/src/renderer/lib/tab-switcher-model.test.ts",
+      "action": "add",
+      "original_index_blob": null,
+      "candidate_working_sha256": "23711ea63e6852973d20042aaaf66c4f3ad08e6ce341f198f4950ddce5b7c5f3",
+      "delivery_sha256": "23711ea63e6852973d20042aaaf66c4f3ad08e6ce341f198f4950ddce5b7c5f3"
+    },
+    {
+      "path": "apps/electron/src/renderer/lib/tab-switcher-model.ts",
+      "action": "replace",
+      "original_index_blob": "dbfac2fafaf42464a134930ca59ce3403fa37af2",
+      "candidate_working_sha256": "1c52dfcd425ca9c2023563bf57e754f2c34881f91a608b24266e5cf8151169df",
+      "delivery_sha256": "1c52dfcd425ca9c2023563bf57e754f2c34881f91a608b24266e5cf8151169df"
+    },
+    {
+      "path": "apps/electron/src/renderer/lib/voice-dictation-listeners.test.ts",
+      "action": "add",
+      "original_index_blob": null,
+      "candidate_working_sha256": "617bc53ce56e44452ad5a4f8ef0795133c4402f2b52c05915a17ee988a8cb33f",
+      "delivery_sha256": "617bc53ce56e44452ad5a4f8ef0795133c4402f2b52c05915a17ee988a8cb33f"
+    },
+    {
+      "path": "apps/electron/src/renderer/lib/voice-dictation-listeners.ts",
+      "action": "add",
+      "original_index_blob": null,
+      "candidate_working_sha256": "0c0296b08c9b6576fc328abc2e2b51868e49f7bd32cf25652b3ea097da37c0f8",
+      "delivery_sha256": "0c0296b08c9b6576fc328abc2e2b51868e49f7bd32cf25652b3ea097da37c0f8"
+    },
+    {
+      "path": "apps/electron/src/renderer/main.tsx",
+      "action": "replace",
+      "original_index_blob": "923f627f1a7812d800ce95c2f1bbd215d0c6bc70",
+      "candidate_working_sha256": "31f1ae5ab1ff5e02aaf288096f93d5cfa7e3d3c1936b7e26decf0e8ba355b712",
+      "delivery_sha256": "31f1ae5ab1ff5e02aaf288096f93d5cfa7e3d3c1936b7e26decf0e8ba355b712"
+    },
+    {
+      "path": "apps/electron/src/renderer/styles/globals.css",
+      "action": "replace",
+      "original_index_blob": "c021ac23ed86875e0f03abb96a73fe03b414f721",
+      "candidate_working_sha256": "dfe098dc963840847820cb673269d41fff6220987038247e3d3cf609befdb240",
+      "delivery_sha256": "dfe098dc963840847820cb673269d41fff6220987038247e3d3cf609befdb240"
+    },
+    {
+      "path": "apps/electron/src/types/settings.ts",
+      "action": "replace",
+      "original_index_blob": "30482eef82676386f41214726cb1bad0a75aa1cb",
+      "candidate_working_sha256": "cbaaa50a3e5f225c0022425961ad9bfc092e0bb6d33e15aa93821cb594cf186c",
+      "delivery_sha256": "cbaaa50a3e5f225c0022425961ad9bfc092e0bb6d33e15aa93821cb594cf186c"
+    },
+    {
+      "path": "apps/electron/src/utility/agent-runtime-request-timeout.ts",
+      "action": "replace",
+      "original_index_blob": "8c775e5c3150be1561966fbd5d03bfcdd040f950",
+      "candidate_working_sha256": "2906c93820ee1563528e63f6e5e2631cc8904820060a970bb5b52441521d568b",
+      "delivery_sha256": "2906c93820ee1563528e63f6e5e2631cc8904820060a970bb5b52441521d568b"
+    },
+    {
+      "path": "apps/electron/src/utility/agent-runtime.ts",
+      "action": "replace",
+      "original_index_blob": "d137dfafb620fccde69f011ad1ec66e963e1cf95",
+      "candidate_working_sha256": "636a487e8b5e6a0e451fc68405d51cd3192fb72fe558aa6306be08db7f23905f",
+      "delivery_sha256": "636a487e8b5e6a0e451fc68405d51cd3192fb72fe558aa6306be08db7f23905f"
+    },
+    {
+      "path": "bun.lock",
+      "action": "replace",
+      "original_index_blob": "017f17d8423a6adf6f73d4b4df2ec70efeaaff88",
+      "candidate_working_sha256": "2f0908c6c8f3a8b69e783669ac54d2e687aecc79c4edbb188a21bfbcd4abb01c",
+      "delivery_sha256": "2f0908c6c8f3a8b69e783669ac54d2e687aecc79c4edbb188a21bfbcd4abb01c"
+    },
+    {
+      "path": "docs/agent-bridge-security-review.md",
+      "action": "add",
+      "original_index_blob": "2752ec35498e7ba8b033b328346a11a244202189",
+      "candidate_working_sha256": "bf2ded0d3e866487c08297de164507f20dcbe85b6ec3049fa6d410d815776be0",
+      "delivery_sha256": "bf2ded0d3e866487c08297de164507f20dcbe85b6ec3049fa6d410d815776be0"
+    },
+    {
+      "path": "docs/plans/2026-11-27-mcp-health-diagnostics.md",
+      "action": "add",
+      "original_index_blob": "ba6d2049f415ebf377f4a75bba38957070710e1e",
+      "candidate_working_sha256": "ed4c3fea7ee32ee2f6a7d4183858395109e22f2402069f661646c05c9aaea0ff",
+      "delivery_sha256": "ed4c3fea7ee32ee2f6a7d4183858395109e22f2402069f661646c05c9aaea0ff"
+    },
+    {
+      "path": "docs/plans/2026-11-28-agent-bridge-race-fix.md",
+      "action": "add",
+      "original_index_blob": "75a249a47a3ca2371d0548611e23f8ea46e57187",
+      "candidate_working_sha256": "60b661dc018ec6fb2e64eccce686196adba62d78ce4840af8ef6c5ab40ff4dc8",
+      "delivery_sha256": "60b661dc018ec6fb2e64eccce686196adba62d78ce4840af8ef6c5ab40ff4dc8"
+    },
+    {
+      "path": "docs/plans/2026-11-28-layout-composer-model-thinking.md",
+      "action": "add",
+      "original_index_blob": "b91e3e0530851a54960f1233e1f0fce8dc5c3d2a",
+      "candidate_working_sha256": "39117612973056abb02217312da25f8518327a764b6c372987f13e846ef664d4",
+      "delivery_sha256": "39117612973056abb02217312da25f8518327a764b6c372987f13e846ef664d4"
+    },
+    {
+      "path": "docs/reports/gpt-side-chat-agent-interoperability.html",
+      "action": "add",
+      "original_index_blob": "6196b02251ed2941eb5ac502d3e9099b554b22fd",
+      "candidate_working_sha256": "73d2d62e2b0d1445ca80a7b3ff0461ac933b40d267bb8b45400c962818cf50cd",
+      "delivery_sha256": "73d2d62e2b0d1445ca80a7b3ff0461ac933b40d267bb8b45400c962818cf50cd"
+    },
+    {
+      "path": "docs/superpowers/plans/2026-12-06-main-area-chat-closure.md",
+      "action": "add",
+      "original_index_blob": null,
+      "candidate_working_sha256": "8cd13fe74703b45a051bf9f3f8329095202c95e3197f34399a0d41802ccff340",
+      "delivery_sha256": "b508e672243676cfb420fc7ca98e53a3d337bac692c1cbde6db4ca452878cd37"
+    },
+    {
+      "path": "package.json",
+      "action": "replace",
+      "original_index_blob": "6f5bc8636fefe7a80d5c98485493d2483196b99a",
+      "candidate_working_sha256": "0a7b6c88ad49955c615a99e70abf8d01e8ffb81631aa111410f903bf421c2a12",
+      "delivery_sha256": "f75c447d9cc333d25fcd0ba8cc86fa4c04318c3436e9bef781b779cfe100ee3a"
+    },
+    {
+      "path": "packages/core/package.json",
+      "action": "replace",
+      "original_index_blob": "96fd06b179966481f3de60fbc7fba12eac2c63ce",
+      "candidate_working_sha256": "4e62ce51cd8f7dd9eace22291bdcab9c335ce4d71b1d1cde26e22c38fa21ef3f",
+      "delivery_sha256": "4e62ce51cd8f7dd9eace22291bdcab9c335ce4d71b1d1cde26e22c38fa21ef3f"
+    },
+    {
+      "path": "packages/core/src/providers/fetch-title-privacy.test.ts",
+      "action": "add",
+      "original_index_blob": null,
+      "candidate_working_sha256": "f03ad1b423ceb4a20f0b5abf5d7a8acb3217eb821de2c033ba84caf06c25f3b5",
+      "delivery_sha256": "f03ad1b423ceb4a20f0b5abf5d7a8acb3217eb821de2c033ba84caf06c25f3b5"
+    },
+    {
+      "path": "packages/core/src/providers/google-adapter.ts",
+      "action": "replace",
+      "original_index_blob": "534a2d977a1b7b68be458d980d102b7df0a54d5e",
+      "candidate_working_sha256": "53acfeb46f5f730ac0768325bea723d0cf9d94b8bae404abe423e403f115bcda",
+      "delivery_sha256": "53acfeb46f5f730ac0768325bea723d0cf9d94b8bae404abe423e403f115bcda"
+    },
+    {
+      "path": "packages/core/src/providers/openai-adapter.test.ts",
+      "action": "add",
+      "original_index_blob": null,
+      "candidate_working_sha256": "481637371226809526d8e552774f37bf75a81a28c6620166490657c4691aa573",
+      "delivery_sha256": "481637371226809526d8e552774f37bf75a81a28c6620166490657c4691aa573"
+    },
+    {
+      "path": "packages/core/src/providers/openai-adapter.ts",
+      "action": "replace",
+      "original_index_blob": "966ff998ea7bc65afe3383dcb8aaad04ee026fc7",
+      "candidate_working_sha256": "6af731cf9e6034c0ea93b78b17a7547d65e17b122466862cae2b16fa205f033d",
+      "delivery_sha256": "6af731cf9e6034c0ea93b78b17a7547d65e17b122466862cae2b16fa205f033d"
+    },
+    {
+      "path": "packages/core/src/providers/openai-responses-adapter.test.ts",
+      "action": "replace",
+      "original_index_blob": "615e0c4df9a0762ee16de643bcaec0d8e4916fdf",
+      "candidate_working_sha256": "18be6fbd49f7fb1725582bf2ec87ec052f827177707dbdeaad760be5aa7a873b",
+      "delivery_sha256": "18be6fbd49f7fb1725582bf2ec87ec052f827177707dbdeaad760be5aa7a873b"
+    },
+    {
+      "path": "packages/core/src/providers/openai-responses-adapter.ts",
+      "action": "replace",
+      "original_index_blob": "927f00014846bae26084dedea2897e754c94943b",
+      "candidate_working_sha256": "40247b8d5392e7e6c0f942971293acea03ac3b5ffdd8cf04ffe81f5069051b84",
+      "delivery_sha256": "40247b8d5392e7e6c0f942971293acea03ac3b5ffdd8cf04ffe81f5069051b84"
+    },
+    {
+      "path": "packages/core/src/providers/sse-reader.ts",
+      "action": "replace",
+      "original_index_blob": "44b05f0d12fee08ecc14d7958dbee2f83ebddb95",
+      "candidate_working_sha256": "8e1f0692c928f03cb5b664a732067b1487d7e6d23910ef9204b5929f035e9b9a",
+      "delivery_sha256": "8e1f0692c928f03cb5b664a732067b1487d7e6d23910ef9204b5929f035e9b9a"
+    },
+    {
+      "path": "packages/core/src/providers/stream-completion.test.ts",
+      "action": "add",
+      "original_index_blob": null,
+      "candidate_working_sha256": "4652a53debed3a34bd092edd0516ccdf773384252a115e681528150c87bc5371",
+      "delivery_sha256": "4652a53debed3a34bd092edd0516ccdf773384252a115e681528150c87bc5371"
+    },
+    {
+      "path": "packages/session-core/package.json",
+      "action": "replace",
+      "original_index_blob": "757da2d812f9ae3f526e95dcf70274e441f51474",
+      "candidate_working_sha256": "3c25b525f53f5df7a11104136158b9614fb28407f563e8292849ad15b3c5ce9f",
+      "delivery_sha256": "3c25b525f53f5df7a11104136158b9614fb28407f563e8292849ad15b3c5ce9f"
+    },
+    {
+      "path": "packages/shared/package.json",
+      "action": "replace",
+      "original_index_blob": "badf63a45db9f2d98851bc312a464b5985dad098",
+      "candidate_working_sha256": "ed03f448d97e1333940a2f730f7ab15d3925f9407d492399d95d815ee80ec290",
+      "delivery_sha256": "ed03f448d97e1333940a2f730f7ab15d3925f9407d492399d95d815ee80ec290"
+    },
+    {
+      "path": "packages/shared/src/types/agent-bridge.ts",
+      "action": "add",
+      "original_index_blob": "f0037f79098e6f3695cbf6d1bb2b663f0936703c",
+      "candidate_working_sha256": "7462483a91b26c5de142a1451ccc9f22e8a4053604bd2ce712da12ffdec57604",
+      "delivery_sha256": "7462483a91b26c5de142a1451ccc9f22e8a4053604bd2ce712da12ffdec57604"
+    },
+    {
+      "path": "packages/shared/src/types/agent.ts",
+      "action": "replace",
+      "original_index_blob": "aa430d5df6629969bfdf811e8ae0c1e54fc11cab",
+      "candidate_working_sha256": "429f2ca0c27ac3da4700dbc70bab59176833aeb6ffa0d32d8fded79bfdee4c07",
+      "delivery_sha256": "429f2ca0c27ac3da4700dbc70bab59176833aeb6ffa0d32d8fded79bfdee4c07"
+    },
+    {
+      "path": "packages/shared/src/types/chat.ts",
+      "action": "replace",
+      "original_index_blob": "308cd62f3a4e242f5a5250593714094aed2b72a7",
+      "candidate_working_sha256": "d60426dd1b1aa9e88d6380564ca46a3cbc5b59759bb43b9ad062b6d8ed4fc647",
+      "delivery_sha256": "d60426dd1b1aa9e88d6380564ca46a3cbc5b59759bb43b9ad062b6d8ed4fc647"
+    },
+    {
+      "path": "packages/shared/src/types/index.ts",
+      "action": "replace",
+      "original_index_blob": "b59897e1abc8b3f1e91b94747651892b89837247",
+      "candidate_working_sha256": "5a35d478d0c084dc22b7e185bee13167101aa742b49855bc780f6b30adf0a634",
+      "delivery_sha256": "5a35d478d0c084dc22b7e185bee13167101aa742b49855bc780f6b30adf0a634"
+    },
+    {
+      "path": "packages/shared/src/types/reasoning-profile.test.ts",
+      "action": "add",
+      "original_index_blob": "7581edb04058aff46923acb294331a7c81a9ff48",
+      "candidate_working_sha256": "1a5dd7cc3f0fde0487c3210674fff781dab310bab45cc759e9d7a39c08c1a449",
+      "delivery_sha256": "1a5dd7cc3f0fde0487c3210674fff781dab310bab45cc759e9d7a39c08c1a449"
+    },
+    {
+      "path": "packages/shared/src/types/reasoning-profile.ts",
+      "action": "replace",
+      "original_index_blob": "b16ae5664d07f44a5dda3e46c1f101fbb145bf6f",
+      "candidate_working_sha256": "cf3279364d69af589b025aa0cb6db125f5fbdf0b12d217798246656532102ab4",
+      "delivery_sha256": "cf3279364d69af589b025aa0cb6db125f5fbdf0b12d217798246656532102ab4"
+    },
+    {
+      "path": "packages/shared/src/types/system-prompt.ts",
+      "action": "replace",
+      "original_index_blob": "03bead46114a043a355b4562c7c98a8434607960",
+      "candidate_working_sha256": "84acfc94df991c7bd2b297704540af07c55191c01717c3c67a744c2a9438769f",
+      "delivery_sha256": "84acfc94df991c7bd2b297704540af07c55191c01717c3c67a744c2a9438769f"
+    },
+    {
+      "path": "packages/shared/src/utils/agent-bridge.test.ts",
+      "action": "add",
+      "original_index_blob": "a673004e457c2b989afe9e18b9151d1c61bef8d9",
+      "candidate_working_sha256": "2ff4b09598f47716d2734e462acdb95750ddb434634a5e5c0b000ce30fedc685",
+      "delivery_sha256": "2ff4b09598f47716d2734e462acdb95750ddb434634a5e5c0b000ce30fedc685"
+    },
+    {
+      "path": "packages/shared/src/utils/agent-bridge.ts",
+      "action": "add",
+      "original_index_blob": "fa4bee54e053886d0eb60089a953cd86207701e3",
+      "candidate_working_sha256": "f38901337458171d2e4a8cf45ebb5e897ee231be7c9fd39fb67adac5e09efb2c",
+      "delivery_sha256": "f38901337458171d2e4a8cf45ebb5e897ee231be7c9fd39fb67adac5e09efb2c"
+    },
+    {
+      "path": "packages/shared/src/utils/index.ts",
+      "action": "replace",
+      "original_index_blob": "e4e8e922130fbe6405c73e4bdace013a31faba74",
+      "candidate_working_sha256": "c2e7e3ba117c0eb7965a9f92c9e7acf6ad20bbc864f670a19caf8acb1f122e68",
+      "delivery_sha256": "c2e7e3ba117c0eb7965a9f92c9e7acf6ad20bbc864f670a19caf8acb1f122e68"
+    },
+    {
+      "path": "packages/shared/src/utils/mcp-health.test.ts",
+      "action": "add",
+      "original_index_blob": "8645572061012580e8d11fbfa6bfb6b08afbfacf",
+      "candidate_working_sha256": "ebce811d34081185097a1bb6193b3cf497f903028084ddf54a979a40b79b1863",
+      "delivery_sha256": "ebce811d34081185097a1bb6193b3cf497f903028084ddf54a979a40b79b1863"
+    },
+    {
+      "path": "packages/shared/src/utils/mcp-health.ts",
+      "action": "add",
+      "original_index_blob": "6df7f832462ee4e5014ff6fad2ee713bd9bb46a2",
+      "candidate_working_sha256": "bd850a4f25d2d0ae291afe3a4497fecad81017001bd0d796ac70a33d2dfed14c",
+      "delivery_sha256": "bd850a4f25d2d0ae291afe3a4497fecad81017001bd0d796ac70a33d2dfed14c"
+    },
+    {
+      "path": "packages/ui/package.json",
+      "action": "replace",
+      "original_index_blob": "06e449273d2d03dc50b52281680afdafcc6f6a21",
+      "candidate_working_sha256": "e623ee5e2c8de95566243f2fed65e23ffd3a530cdd261e5813f12cc0a591cc6e",
+      "delivery_sha256": "e623ee5e2c8de95566243f2fed65e23ffd3a530cdd261e5813f12cc0a591cc6e"
+    },
+    {
+      "path": "patches/node-pty@1.1.0.patch",
+      "action": "replace",
+      "original_index_blob": "f7a37760e1fa715d1af15af4c04de22a970a2a28",
+      "candidate_working_sha256": "9514adb7645f577c44fa08c8561a2197e198d91629c603ba54063b73b57b8209",
+      "delivery_sha256": "f322ba85fe0b1442d2c8896c9e3357676f9a3097001e8978896ff6424c7ec1c8"
+    },
+    {
+      "path": "apps/electron/src/utility/node-pty-lifecycle.test.ts",
+      "action": "add",
+      "original_index_blob": null,
+      "candidate_working_sha256": null,
+      "delivery_sha256": "66e0842e749772cdfa2e760e277875d8d31dfffb75ddb09c6265e7e8f2876a7a"
+    },
+    {
+      "path": "apps/electron/src/renderer/atoms/onboarding.ts",
+      "action": "delete",
+      "original_index_blob": "4d8253fab64e35326fb92bff56a81573438af8ac",
+      "candidate_working_sha256": null,
+      "delivery_sha256": null
+    },
+    {
+      "path": "apps/electron/src/renderer/components/app-shell/ModeSwitcher.tsx",
+      "action": "delete",
+      "original_index_blob": "8c744f037cb71e4cebd52a19b268486e35939d87",
+      "candidate_working_sha256": null,
+      "delivery_sha256": null
+    },
+    {
+      "path": "apps/electron/src/renderer/components/onboarding/AutomationGuideExamples.tsx",
+      "action": "delete",
+      "original_index_blob": "6d4c8fde881ebb665e19e94635442a5258d52246",
+      "candidate_working_sha256": null,
+      "delivery_sha256": null
+    },
+    {
+      "path": "apps/electron/src/renderer/components/onboarding/FileGuideExamples.tsx",
+      "action": "delete",
+      "original_index_blob": "7d762d06d6efffa1bc3406f441795f5d4eda3026",
+      "candidate_working_sha256": null,
+      "delivery_sha256": null
+    },
+    {
+      "path": "apps/electron/src/renderer/components/onboarding/MemoryGuideExamples.tsx",
+      "action": "delete",
+      "original_index_blob": "3f6e41696d79835d5698aaf98ea9286b8c5e1d1b",
+      "candidate_working_sha256": null,
+      "delivery_sha256": null
+    },
+    {
+      "path": "apps/electron/src/renderer/components/onboarding/OnboardingView.tsx",
+      "action": "delete",
+      "original_index_blob": "496f7458e36cc2253a3ff15303778c1a3c276119",
+      "candidate_working_sha256": null,
+      "delivery_sha256": null
+    },
+    {
+      "path": "apps/electron/src/renderer/components/onboarding/SubagentGuideExamples.tsx",
+      "action": "delete",
+      "original_index_blob": "98c6a1a01acea821ba18a7385d13579955c2af13",
+      "candidate_working_sha256": null,
+      "delivery_sha256": null
+    },
+    {
+      "path": "apps/electron/src/renderer/components/onboarding/faq-content.ts",
+      "action": "delete",
+      "original_index_blob": "5495fab76bce0caebcfc3fefa9fdc29482c95981",
+      "candidate_working_sha256": null,
+      "delivery_sha256": null
+    },
+    {
+      "path": "apps/electron/src/renderer/components/settings/OnboardingSettings.tsx",
+      "action": "delete",
+      "original_index_blob": "ad5b52dca08d357d043ebf5a90c3b853c8cc1751",
+      "candidate_working_sha256": null,
+      "delivery_sha256": null
+    },
+    {
+      "path": "apps/electron/src/types/settings.test.ts",
+      "action": "delete",
+      "original_index_blob": "9af11b0f108beddc46024c3846f8ca141837e83c",
+      "candidate_working_sha256": null,
+      "delivery_sha256": null
+    }
+  ],
+  "delivery_root_config_version": "0.1.4",
+  "integration_adjustments": [
+    "apps/electron/package.json",
+    "package.json",
+    "bun.lock",
+    "AGENTS.md",
+    "apps/electron/src/main/lib/settings-service.test.ts",
+    "docs/superpowers/plans/2026-12-06-main-area-chat-closure.md"
+  ],
+  "review_increment": [
+    "apps/electron/src/main/lib/agent-service.ts",
+    "apps/electron/src/main/lib/agent-service-handoff-lifecycle.test.ts"
+  ],
+  "additional_files": [
+    {
+      "path": "apps/electron/src/main/lib/agent-service-handoff-lifecycle.test.ts",
+      "action": "add",
+      "delivery_sha256": "ce5b242b21c4dc1a22c90c3c7e37ee40653dd57d63e1cbacb2f4c8b6bf950726"
+    }
+  ]
+}

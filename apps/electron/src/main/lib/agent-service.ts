@@ -16,7 +16,7 @@ import { mkdir as mkdirAsync, writeFile as writeFileAsync } from 'node:fs/promis
 import { BrowserWindow } from 'electron'
 import type { WebContents } from 'electron'
 import type { ToolDefinition } from '@earendil-works/pi-coding-agent'
-import { AGENT_IPC_CHANNELS, MAX_ATTACHMENT_SIZE } from '@proma/shared'
+import { AGENT_IPC_CHANNELS, MAX_ATTACHMENT_SIZE, getAgentRunId } from '@proma/shared'
 import type {
   AgentSendInput,
   AgentGenerateTitleInput,
@@ -36,6 +36,8 @@ import type {
   AgentActiveSessionSnapshot,
   AgentQueuedMessageSnapshot,
   AgentMessage,
+  AgentSessionHandoffStatus,
+  PromaEvent,
 } from '@proma/shared'
 import { PiAgentAdapter } from './adapters/pi-agent-adapter'
 import { PiUtilityAdapter } from './adapters/pi-utility-adapter'
@@ -45,7 +47,18 @@ import { getAgentSessionWorkspacePath } from './config-paths'
 import { getAgentWorkspaceBySlug, getProjectFilesPath } from './agent-workspace-manager'
 import { getLocalProjectRootStatus } from './project-root-health'
 import { getAgentSessionMeta, markAgentSessionDeleting, updateAgentSessionMeta } from './agent-session-manager'
-import { setAgentStopper, setHeadlessAgentRunner } from './agent-headless-runner-registry'
+import {
+  setAgentStopper,
+  setHeadlessAgentRunner,
+  setIndependentSessionStarter,
+  setSessionHandoffEventEmitter,
+  emitRegisteredSessionHandoff,
+} from './agent-headless-runner-registry'
+import {
+  SESSION_HANDOFF_START_TIMEOUT_MS,
+  toHandoffEventSession,
+} from './agent-session-handoff'
+import type { SessionHandoffStartInput, SessionHandoffStartResult } from './agent-session-handoff'
 import { getHeadlessAgentRunTarget } from './agent-headless-run-target'
 import { sendAgentStreamComplete } from './agent-completion-payload'
 import { AgentStreamForwarder } from './agent-stream-forwarder'
@@ -53,6 +66,7 @@ import { AgentStreamRouteRegistry } from './agent-stream-route-registry'
 import { AgentQueueCoordinator } from './agent-queue-coordinator'
 import { isStaleActiveQueueError } from './agent-queue-routing'
 import { shouldStopBeforeAgentRun } from './agent-stop-policy'
+import { onAgentBridgeRunComplete, onAgentBridgeRunStarted } from './agent-bridge-service'
 
 // ===== 实例创建 =====
 
@@ -257,6 +271,13 @@ export function setVisibleAgentSession(webContents: WebContents, sessionId: stri
 /** 仅主进程内部使用的单次运行扩展，绝不经 IPC 序列化。 */
 type AgentRunInput = AgentSendInput & { runGeneration?: number }
 
+/** 仅主进程内部使用的运行观察钩子；不经 IPC，也不改变 Agent 行为。 */
+export interface AgentRunInternalHooks {
+  onRunStarted?: (opts: { startedAt: number; runGeneration: number }) => void
+  onError?: (error: string) => void
+  onComplete?: () => void
+}
+
 export interface AgentRunExtensions {
   piCustomTools?: ToolDefinition[]
 }
@@ -269,14 +290,25 @@ export interface AgentRunExtensions {
 export async function runAgent(
   input: AgentRunInput,
   webContents: WebContents,
+  hooks?: AgentRunInternalHooks,
 ): Promise<void> {
   const route = registerWebContents(input.sessionId, webContents)
   // deferred queue runs carry their queue id as an internal extension.
   const queueMessageId = (input as Partial<AgentDeferredQueueMessageInput>).queueMessageId
+  // Queue dispatch allocates the run identity before sendMessage enters its async preflight.
+  // Register it now so completeBeforeRun can settle a bridge task even when onRunStarted is skipped.
+  if (input.runGeneration != null) {
+    onAgentBridgeRunStarted(input.sessionId, input.bridgeTaskId, queueMessageId, input.runGeneration)
+  }
   // 开始新一轮执行时清除"完成未确认"与持久化草稿标记。
   // 草稿标记不能只留在 renderer 内存，否则重启后会重新出现在侧栏。
+  // 侧边聊天是常驻面板，保留 isDraft 才不会被左栏当成正式会话。
   try {
-    updateAgentSessionMeta(input.sessionId, { completedButUnconfirmed: false, isDraft: false })
+    const current = getAgentSessionMeta(input.sessionId)
+    updateAgentSessionMeta(input.sessionId, {
+      completedButUnconfirmed: false,
+      ...(current?.isSideChat ? {} : { isDraft: false }),
+    })
   } catch { /* 新会话可能尚未写入索引 */ }
   // 自动任务会话"毕业"：用户手动发消息（非定时触发）即视为接管，标记后该会话回到普通项目列表，
   // 调度器也不再复用它注入新的定时运行。
@@ -296,6 +328,7 @@ export async function runAgent(
   try {
     await orchestrator.sendMessage(input, {
       onError: (error, opts) => {
+        hooks?.onError?.(error)
         const target = streamRoutes.getTargetIfOwner(input.sessionId, route.ownerId)
         if (target) {
           target.send(AGENT_IPC_CHANNELS.STREAM_ERROR, {
@@ -306,6 +339,21 @@ export async function runAgent(
         }
       },
       onComplete: (messages, opts) => {
+        hooks?.onComplete?.()
+        const completedRunGeneration = opts?.runGeneration ?? input.runGeneration
+        onAgentBridgeRunComplete({
+          sessionId: input.sessionId,
+          bridgeTaskId: input.bridgeTaskId,
+          queueMessageId,
+          agentRunId: completedRunGeneration != null
+            ? getAgentRunId(input.sessionId, completedRunGeneration)
+            : undefined,
+          runGeneration: completedRunGeneration,
+          messages,
+          resultSubtype: opts?.resultSubtype,
+          resultErrors: opts?.resultErrors,
+          stoppedByUser: opts?.stoppedByUser,
+        })
         publishRunStopped(input.sessionId, opts?.stoppedByUser, opts?.startedAt, opts?.runGeneration)
         eventBus.emit(input.sessionId, {
           kind: 'proma_event',
@@ -339,6 +387,8 @@ export async function runAgent(
         )
       },
       onRunStarted: ({ startedAt, runGeneration }) => {
+        hooks?.onRunStarted?.({ startedAt, runGeneration })
+        onAgentBridgeRunStarted(input.sessionId, input.bridgeTaskId, queueMessageId, runGeneration)
         eventBus.emit(input.sessionId, {
           kind: 'proma_event',
           event: { type: 'run_started', startedAt, runGeneration },
@@ -361,6 +411,15 @@ export async function runAgent(
   } catch (err) {
     console.error('[Agent 服务] runAgent 未处理异常:', err)
     const errorMessage = err instanceof Error ? err.message : '未知错误'
+    onAgentBridgeRunComplete({
+      sessionId: input.sessionId,
+      bridgeTaskId: input.bridgeTaskId,
+      queueMessageId,
+      agentRunId: input.runGeneration != null ? getAgentRunId(input.sessionId, input.runGeneration) : undefined,
+      runGeneration: input.runGeneration,
+      resultSubtype: 'error',
+      resultErrors: [errorMessage],
+    })
     const target = streamRoutes.getTargetIfOwner(input.sessionId, route.ownerId)
     if (target) {
       target.send(AGENT_IPC_CHANNELS.STREAM_ERROR, {
@@ -569,8 +628,127 @@ export async function stopAgentAndDrain(sessionId: string): Promise<void> {
   await orchestrator.stopAndDrain(sessionId)
 }
 
+/**
+ * 在可用渲染窗口中启动独立主会话的首轮运行。
+ *
+ * 用户明确要求“开新会话继续做”时由 SessionHandoff 调用；新会话按普通桌面会话
+ * 的权限与规则运行，不继承来源会话授权。等待启动信号或首个错误，超时不能当作成功。
+ * 主窗口不可用时退到其他可用窗口；全部不可用则返回明确失败。
+ */
+async function startIndependentAgentSession(
+  input: SessionHandoffStartInput,
+): Promise<SessionHandoffStartResult> {
+  // 只使用主窗口：其他窗口没有全局 Agent 事件监听器，回退过去会造成“启动了但无人可见”。
+  const webContents = getMainRendererWebContents()
+  if (!webContents || webContents.isDestroyed()) {
+    return { status: 'failed', error: '没有可用的应用窗口渲染进程，无法启动新会话' }
+  }
+
+  return new Promise<SessionHandoffStartResult>((resolve) => {
+    let settled = false
+    let started = false
+    let failed = false
+    let timer: ReturnType<typeof setTimeout> | undefined
+    const settle = (result: SessionHandoffStartResult): void => {
+      if (settled) return
+      settled = true
+      if (timer) clearTimeout(timer)
+      resolve(result)
+    }
+    const updateHandoffStatus = (status: AgentSessionHandoffStatus, error?: string): void => {
+      const targetMeta = getAgentSessionMeta(input.sessionId)
+      if (!targetMeta?.handoffId) return
+      const handoffId = targetMeta.handoffId
+      const sourceId = targetMeta.handoffFromSessionId
+      try {
+        updateAgentSessionMeta(input.sessionId, { handoffStatus: status })
+      } catch { /* 目标会话可能已删除 */ }
+      if (!sourceId) return
+      try {
+        const sourceMeta = getAgentSessionMeta(sourceId)
+        if (sourceMeta?.handoffTargetSessionId === input.sessionId) {
+          updateAgentSessionMeta(sourceId, { handoffStatus: status })
+        }
+        emitRegisteredSessionHandoff(sourceId, {
+          type: 'session_handoff',
+          handoffId,
+          sourceSessionId: sourceId,
+          targetSessionId: input.sessionId,
+          title: targetMeta.title,
+          status,
+          ...(error ? { error } : {}),
+          session: toHandoffEventSession({ ...targetMeta, handoffStatus: status }),
+        })
+      } catch { /* 来源会话可能已删除 */ }
+    }
+    timer = setTimeout(() => settle({ status: 'timeout' }), SESSION_HANDOFF_START_TIMEOUT_MS)
+
+    void runAgent(
+      {
+        sessionId: input.sessionId,
+        userMessage: input.userMessage,
+        channelId: input.channelId,
+        ...(input.modelId ? { modelId: input.modelId } : {}),
+        ...(input.workspaceId ? { workspaceId: input.workspaceId } : {}),
+        triggeredBy: 'user',
+      },
+      webContents,
+      {
+        onRunStarted: () => {
+          started = true
+          settle({ status: 'running' })
+          // 超过等待窗口后才真正启动的会话，需要在启动时把 created 修正为 running。
+          const targetMeta = getAgentSessionMeta(input.sessionId)
+          if (targetMeta?.handoffId && targetMeta.handoffStatus === 'created') {
+            updateHandoffStatus('running')
+          }
+        },
+        onError: (error) => {
+          failed = true
+          settle({ status: 'failed', error })
+          // 已启动后的运行错误也应清除 running 状态，允许用户通过再次交接重试。
+          if (started) updateHandoffStatus('failed', error)
+        },
+        onComplete: () => {
+          // orchestrator 的失败路径仍会发出完成通知，不能覆盖 failed 状态。
+          if (failed) return
+          if (!started) {
+            settle({ status: 'failed', error: '运行在确认启动前结束' })
+            return
+          }
+          // 交接目标首轮结束后更新状态，避免来源会话永久复用一个已完成的旧目标。
+          // 即使启动确认超时（created），只要本轮实际完成也必须收束为 completed。
+          const targetMeta = getAgentSessionMeta(input.sessionId)
+          if (targetMeta?.handoffId) {
+            updateHandoffStatus('completed')
+          }
+        },
+      },
+    ).catch((error: unknown) => {
+      settle({
+        status: 'failed',
+        error: error instanceof Error ? error.message : '未知启动错误',
+      })
+    })
+  })
+}
+
 setHeadlessAgentRunner(runAgentHeadless)
 setAgentStopper(stopAgent)
+setIndependentSessionStarter(startIndependentAgentSession)
+setSessionHandoffEventEmitter((sessionId, event) => {
+  eventBus.emit(sessionId, { kind: 'proma_event', event })
+  // EventBus 只在来源会话仍有 stream route 时转发；route 已移除（例如用户切走或
+  // renderer 重载后尚未重绑）时事件会被静默丢弃。这里直接向主窗口兜底投递，
+  // 且仅在无 route 时发送，避免同一条交接事件重复到达 renderer。
+  if (streamRoutes.get(sessionId)) return
+  const wc = getMainRendererWebContents()
+  if (!wc || wc.isDestroyed()) return
+  wc.send(AGENT_IPC_CHANNELS.STREAM_EVENT, {
+    sessionId,
+    payload: { kind: 'proma_event', event },
+  } satisfies AgentStreamEvent)
+})
 
 /**
  * 快照回退：回退到指定消息点，恢复文件 + 截断对话

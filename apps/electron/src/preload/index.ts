@@ -40,6 +40,9 @@ import type {
   SessionMessageSearchResponse,
   AgentSessionMeta,
   AgentActiveSessionSnapshot,
+  AgentSessionDiagnostics,
+  CreateManualDelegationInput,
+  CreateManualDelegationResult,
   SetAgentSessionActiveWorktreeInput,
   SDKMessage,
   AgentSendInput,
@@ -47,6 +50,11 @@ import type {
   AgentStreamEvent,
   AgentStreamCompletePayload,
   AgentStreamErrorPayload,
+  AgentBridgeTask,
+  AgentBridgeTasksQuery,
+  AgentBridgeSubmitResult,
+  SubmitAgentBridgeTaskInput,
+  RetryAgentBridgeTaskInput,
   AgentWorkspace,
   CreateAgentWorkspaceInput,
   CreateAgentProjectResult,
@@ -84,6 +92,9 @@ import type {
   SystemPrompt,
   SystemPromptCreateInput,
   SystemPromptUpdateInput,
+  PromptAssistantInput,
+  PromptAssistantResult,
+  PromptEnhancementInput,
   ChatToolInfo,
   ChatToolState,
   ChatToolMeta,
@@ -361,7 +372,7 @@ export interface ElectronAPI {
   listConversations: () => Promise<ConversationMeta[]>
 
   /** 创建对话 */
-  createConversation: (title?: string, modelId?: string, channelId?: string) => Promise<ConversationMeta>
+  createConversation: (title?: string, modelId?: string, channelId?: string, options?: import('@proma/shared').CreateConversationOptions) => Promise<ConversationMeta>
 
   /** 获取对话消息 */
   getConversationMessages: (id: string) => Promise<ChatMessage[]>
@@ -371,6 +382,9 @@ export interface ElectronAPI {
 
   /** 获取指定消息附近的有限窗口，供搜索定位 */
   getConversationMessagesAround: (id: string, messageId: string, radius?: number) => Promise<ChatMessage[]>
+
+  /** 保存对话 */
+  saveConversation: (id: string) => Promise<ConversationMeta>
 
   /** 更新对话标题 */
   updateConversationTitle: (id: string, title: string) => Promise<ConversationMeta>
@@ -582,10 +596,20 @@ export interface ElectronAPI {
   countArchivedAgentSessions: () => Promise<number>
 
   /** 创建 Agent 会话；草稿会话在首条消息发送前不会出现在侧栏。 */
-  createAgentSession: (title?: string, channelId?: string, workspaceId?: string, modelId?: string, isDraft?: boolean) => Promise<AgentSessionMeta>
+  createAgentSession: (title?: string, channelId?: string, workspaceId?: string, modelId?: string, isDraft?: boolean, isSideChat?: boolean) => Promise<AgentSessionMeta>
+
+  /**
+   * 在指定父会话下手动创建协作子会话（消息右键菜单入口）
+   * @param input 父会话 ID 与首轮任务说明等；permissionMode 支持 'bypassPermissions' | 'plan'
+   * @returns 新建委派的 delegationId 与子会话 childSessionId
+   */
+  createDelegationSession: (input: CreateManualDelegationInput) => Promise<CreateManualDelegationResult>
 
   /** 获取当前主进程仍在执行的 Agent 会话，供 renderer 重载后恢复运行态 */
   listActiveAgentSessionSnapshots: () => Promise<AgentActiveSessionSnapshot[]>
+
+  /** 获取会话最近一轮运行结束后的只读诊断；暂无快照时返回 null。 */
+  getAgentSessionDiagnostics: (id: string) => Promise<AgentSessionDiagnostics | null>
 
   /** 获取 Agent 会话 SDKMessage（Phase 4 新格式） */
   getAgentSessionSDKMessages: (id: string) => Promise<SDKMessage[]>
@@ -666,6 +690,13 @@ export interface ElectronAPI {
   /** 获取主进程持有的 deferred queue 快照；用于 renderer 重载恢复队列 UI。 */
   getQueuedAgentMessages: (sessionId: string) => Promise<AgentQueuedMessageSnapshot[]>
 
+  /** 获取侧边聊天桥接任务。 */
+  listAgentBridgeTasks: (query?: AgentBridgeTasksQuery) => Promise<AgentBridgeTask[]>
+  /** 显式提交侧边聊天任务到 Agent 主会话。 */
+  submitAgentBridgeTask: (input: SubmitAgentBridgeTaskInput) => Promise<AgentBridgeSubmitResult>
+  /** 重试失败的侧边聊天任务。 */
+  retryAgentBridgeTask: (input: RetryAgentBridgeTaskInput) => Promise<AgentBridgeSubmitResult>
+
   // ===== Agent 工作区管理相关 =====
 
   /** 获取 Agent 工作区列表 */
@@ -731,7 +762,7 @@ export interface ElectronAPI {
   setCliIntegrationEnabled: (workspaceSlug: string, id: string, enabled: boolean) => Promise<import('@proma/shared').CliIntegrationStatus[]>
 
   /** 测试 MCP 服务器连接 */
-  testMcpServer: (workspaceSlug: string, name: string, entry: import('@proma/shared').McpServerEntry) => Promise<{ success: boolean; message: string }>
+  testMcpServer: (workspaceSlug: string, name: string, entry: import('@proma/shared').McpServerEntry) => Promise<{ success: boolean; message: string; diagnostic: import('@proma/shared').McpHealthDiagnostic }>
 
   /** 获取工作区 Skill 列表（含活跃和不活跃） */
   getWorkspaceSkills: (workspaceSlug: string) => Promise<SkillMeta[]>
@@ -1049,6 +1080,10 @@ export interface ElectronAPI {
 
   /** 设置默认提示词 */
   setDefaultPrompt: (id: string | null) => Promise<void>
+
+  /** 使用子代理整理当前输入或智能分组提示词 */
+  assistPrompt: (input: PromptAssistantInput) => Promise<PromptAssistantResult>
+  enhancePrompt: (input: PromptEnhancementInput) => Promise<string>
 
   // ===== 自动更新 =====
 
@@ -1606,8 +1641,8 @@ const electronAPI: ElectronAPI = {
     return ipcRenderer.invoke(CHAT_IPC_CHANNELS.LIST_CONVERSATIONS)
   },
 
-  createConversation: (title?: string, modelId?: string, channelId?: string) => {
-    return ipcRenderer.invoke(CHAT_IPC_CHANNELS.CREATE_CONVERSATION, title, modelId, channelId)
+  createConversation: (title?: string, modelId?: string, channelId?: string, options?: import('@proma/shared').CreateConversationOptions) => {
+    return ipcRenderer.invoke(CHAT_IPC_CHANNELS.CREATE_CONVERSATION, title, modelId, channelId, options)
   },
 
   getConversationMessages: (id: string) => {
@@ -1620,6 +1655,10 @@ const electronAPI: ElectronAPI = {
 
   getConversationMessagesAround: (id: string, messageId: string, radius?: number) => {
     return ipcRenderer.invoke(CHAT_IPC_CHANNELS.GET_MESSAGES_AROUND, id, messageId, radius)
+  },
+
+  saveConversation: (id: string) => {
+    return ipcRenderer.invoke(CHAT_IPC_CHANNELS.SAVE_CONVERSATION, id)
   },
 
   updateConversationTitle: (id: string, title: string) => {
@@ -1889,12 +1928,20 @@ const electronAPI: ElectronAPI = {
     return ipcRenderer.invoke(AGENT_IPC_CHANNELS.COUNT_ARCHIVED_SESSIONS)
   },
 
-  createAgentSession: (title?: string, channelId?: string, workspaceId?: string, modelId?: string, isDraft?: boolean) => {
-    return ipcRenderer.invoke(AGENT_IPC_CHANNELS.CREATE_SESSION, title, channelId, workspaceId, modelId, isDraft)
+  createAgentSession: (title?: string, channelId?: string, workspaceId?: string, modelId?: string, isDraft?: boolean, isSideChat?: boolean) => {
+    return ipcRenderer.invoke(AGENT_IPC_CHANNELS.CREATE_SESSION, title, channelId, workspaceId, modelId, isDraft, isSideChat)
+  },
+
+  createDelegationSession: (input: CreateManualDelegationInput): Promise<CreateManualDelegationResult> => {
+    return ipcRenderer.invoke(AGENT_IPC_CHANNELS.CREATE_DELEGATION, input)
   },
 
   listActiveAgentSessionSnapshots: () => {
     return ipcRenderer.invoke(AGENT_IPC_CHANNELS.ACTIVE_SESSIONS_SNAPSHOT)
+  },
+
+  getAgentSessionDiagnostics: (id: string): Promise<AgentSessionDiagnostics | null> => {
+    return ipcRenderer.invoke(AGENT_IPC_CHANNELS.GET_CONTEXT_DIAGNOSTICS, id)
   },
 
   getAgentSessionSDKMessages: (id: string) => {
@@ -1989,6 +2036,15 @@ const electronAPI: ElectronAPI = {
   },
   submitOrEnqueueAgentMessage: (input: AgentSubmitOrEnqueueInput) => {
     return ipcRenderer.invoke(AGENT_IPC_CHANNELS.SUBMIT_OR_ENQUEUE_MESSAGE, input)
+  },
+  listAgentBridgeTasks: (query?: AgentBridgeTasksQuery) => {
+    return ipcRenderer.invoke(AGENT_IPC_CHANNELS.BRIDGE_LIST, query)
+  },
+  submitAgentBridgeTask: (input: SubmitAgentBridgeTaskInput) => {
+    return ipcRenderer.invoke(AGENT_IPC_CHANNELS.BRIDGE_SUBMIT, input)
+  },
+  retryAgentBridgeTask: (input: RetryAgentBridgeTaskInput) => {
+    return ipcRenderer.invoke(AGENT_IPC_CHANNELS.BRIDGE_RETRY, input)
   },
   enqueueAgentQueuedMessage: (input: AgentDeferredQueueMessageInput) => {
     return ipcRenderer.invoke(AGENT_IPC_CHANNELS.ENQUEUE_QUEUED_MESSAGE, input)
@@ -2095,7 +2151,7 @@ const electronAPI: ElectronAPI = {
   },
 
   testMcpServer: (workspaceSlug: string, name: string, entry: import('@proma/shared').McpServerEntry) => {
-    return ipcRenderer.invoke(AGENT_IPC_CHANNELS.TEST_MCP_SERVER, workspaceSlug, name, entry) as Promise<{ success: boolean; message: string }>
+    return ipcRenderer.invoke(AGENT_IPC_CHANNELS.TEST_MCP_SERVER, workspaceSlug, name, entry) as Promise<{ success: boolean; message: string; diagnostic: import('@proma/shared').McpHealthDiagnostic }>
   },
 
   getWorkspaceSkills: (workspaceSlug: string) => {
@@ -2577,6 +2633,14 @@ const electronAPI: ElectronAPI = {
 
   setDefaultPrompt: (id: string | null) => {
     return ipcRenderer.invoke(SYSTEM_PROMPT_IPC_CHANNELS.SET_DEFAULT, id)
+  },
+
+  assistPrompt: (input: PromptAssistantInput) => {
+    return ipcRenderer.invoke(SYSTEM_PROMPT_IPC_CHANNELS.ASSIST, input)
+  },
+
+  enhancePrompt: (input: PromptEnhancementInput) => {
+    return ipcRenderer.invoke(SYSTEM_PROMPT_IPC_CHANNELS.ENHANCE, input)
   },
 
   // 自动更新

@@ -261,13 +261,10 @@ export class GoogleAdapter implements ProviderAdapter {
   parseSSELine(jsonLine: string): StreamEvent[] {
     try {
       const parsed = JSON.parse(jsonLine) as GoogleStreamData
-      const parts = parsed.candidates?.[0]?.content?.parts
-      if (!parts) return []
-
+      const candidate = parsed.candidates?.[0]
       const events: StreamEvent[] = []
-
-      // 遍历所有 parts，区分推理内容、正常文本和函数调用
-      for (const part of parts) {
+      // 终止块可以只有 finishReason，没有 content.parts。
+      for (const part of candidate?.content?.parts ?? []) {
         // 函数调用（Google 一次返回完整参数）
         if (part.functionCall) {
           const fc = part.functionCall
@@ -299,6 +296,12 @@ export class GoogleAdapter implements ProviderAdapter {
         }
       }
 
+      if (candidate?.finishReason) {
+        // STOP 不固定原因，保留共享 reader 对工具调用的推断。
+        events.push(candidate.finishReason === 'STOP'
+          ? { type: 'done' }
+          : { type: 'done', stopReason: candidate.finishReason === 'MAX_TOKENS' ? 'length' : 'content_filter' })
+      }
       return events
     } catch {
       return []

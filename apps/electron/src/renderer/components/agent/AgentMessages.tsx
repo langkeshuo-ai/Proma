@@ -47,10 +47,16 @@ import { TaskProgressOverlay, type ContextCompactionProgress } from './TaskProgr
 import { createMessageGroupRenderCache, groupMessagesForRendering } from './message-group-rendering'
 import type { AgentEventUsage, RetryAttempt, SDKAssistantMessage, SDKMessage, SDKSystemMessage, SDKTextBlock, SDKThinkingBlock } from '@proma/shared'
 import { getSDKCompactStatus } from '@proma/shared'
-import { agentLiveMessagesAtomFamily, agentSessionStreamingStateAtomFamily, type AgentStreamState } from '@/atoms/agent-atoms'
+import { agentLiveMessagesAtomFamily, agentSessionStreamingStateAtomFamily, type AgentStreamState, type ToolActivity } from '@/atoms/agent-atoms'
 import type { QuotedSelection } from '@/atoms/preview-atoms'
 
 const EMPTY_SDK_MESSAGES: SDKMessage[] = []
+
+export function buildLiveTaskActivities(groups: MessageGroup[], liveGroups: ReadonlySet<MessageGroup>): ToolActivity[] {
+  return groups.flatMap((group) => group.type === 'assistant-turn' && liveGroups.has(group)
+    ? buildTaskProgressDataForTurn(group).taskActivities
+    : [])
+}
 
 function stableStringify(value: unknown): string {
   if (value == null || typeof value !== 'object') return JSON.stringify(value) ?? String(value)
@@ -232,6 +238,8 @@ interface AgentMessagesProps {
   onFork?: (upToMessageUuid: string) => void
   onRewind?: (assistantMessageUuid: string) => void
   onCreateTodo?: (text: string) => void
+  /** 右键 assistant 气泡时以本轮正文预填，创建依附主会话的协作子会话 */
+  onCreateSubSession?: (task: string) => void
   onCompact?: () => void
   /** 将单条 Agent 历史选区写为当前 RichTextInput 的内联 mention。 */
   onAddHistoryQuote?: (quote: QuotedSelection) => boolean
@@ -609,6 +617,7 @@ interface AgentTranscriptHistoryProps {
   onRewind?: (assistantMessageUuid: string) => void
   onAgentHistoryQuoteClick?: (quote: QuotedSelection) => void
   onCreateTodo?: (text: string) => void
+  onCreateSubSession?: (task: string) => void
   onRetry?: () => void
   onRetryInNewSession?: () => void
   onRelinkProjectRoot?: () => void
@@ -654,6 +663,7 @@ function areTranscriptRowsEqual(
     || previous.onRewind !== next.onRewind
     || previous.onAgentHistoryQuoteClick !== next.onAgentHistoryQuoteClick
     || previous.onCreateTodo !== next.onCreateTodo
+    || previous.onCreateSubSession !== next.onCreateSubSession
     || previous.onRetry !== next.onRetry
     || previous.onRetryInNewSession !== next.onRetryInNewSession
     || previous.onRelinkProjectRoot !== next.onRelinkProjectRoot
@@ -679,6 +689,7 @@ const AgentTranscriptRows = React.memo(function AgentTranscriptRows({
   onRewind,
   onAgentHistoryQuoteClick,
   onCreateTodo,
+  onCreateSubSession,
   onRetry,
   onRetryInNewSession,
   onRelinkProjectRoot,
@@ -713,6 +724,7 @@ const AgentTranscriptRows = React.memo(function AgentTranscriptRows({
               onRewind={shouldDisableActions ? undefined : onRewind}
               onAgentHistoryQuoteClick={onAgentHistoryQuoteClick}
               onCreateTodo={shouldDisableActions ? undefined : onCreateTodo}
+              onCreateSubSession={shouldDisableActions ? undefined : onCreateSubSession}
               onRetry={shouldDisableActions ? undefined : onRetry}
               onRetryInNewSession={shouldDisableActions ? undefined : onRetryInNewSession}
               onRelinkProjectRoot={shouldDisableActions ? undefined : onRelinkProjectRoot}
@@ -748,6 +760,7 @@ const AgentTranscriptHistory = React.forwardRef<AgentTranscriptHistoryHandle, Ag
   onRewind,
   onAgentHistoryQuoteClick,
   onCreateTodo,
+  onCreateSubSession,
   onRetry,
   onRetryInNewSession,
   onRelinkProjectRoot,
@@ -837,6 +850,7 @@ const AgentTranscriptHistory = React.forwardRef<AgentTranscriptHistoryHandle, Ag
         onRewind={onRewind}
         onAgentHistoryQuoteClick={onAgentHistoryQuoteClick}
         onCreateTodo={onCreateTodo}
+        onCreateSubSession={onCreateSubSession}
         onRetry={onRetry}
         onRetryInNewSession={onRetryInNewSession}
         onRelinkProjectRoot={onRelinkProjectRoot}
@@ -858,6 +872,7 @@ const AgentTranscriptHistory = React.forwardRef<AgentTranscriptHistoryHandle, Ag
           onRewind={onRewind}
           onAgentHistoryQuoteClick={onAgentHistoryQuoteClick}
           onCreateTodo={onCreateTodo}
+          onCreateSubSession={onCreateSubSession}
           onRetry={onRetry}
           onRetryInNewSession={onRetryInNewSession}
           onRelinkProjectRoot={onRelinkProjectRoot}
@@ -884,6 +899,7 @@ export const AgentMessages = React.memo(function AgentMessages({
   onFork,
   onRewind,
   onCreateTodo,
+  onCreateSubSession,
   onCompact,
   onAddHistoryQuote,
   explorationEnabled = true,
@@ -1034,24 +1050,6 @@ export const AgentMessages = React.memo(function AgentMessages({
       .join('\u0000')
   ), [allSDKMessages])
 
-  // 在当前 run 的全部 live turn 中汇总任务。压缩边界或后台唤醒会拆开 turn，
-  // 不能只取最后一段，否则此前已创建但未再次更新的任务会从进度卡消失。
-  const liveTaskActivities = React.useMemo(() => {
-    const currentRunMessages = (liveMessages ?? []).filter((message) => {
-      const record = message as Record<string, unknown>
-      const messageRunGeneration = record._promaLiveRunGeneration
-      const messageRunStartedAt = record._promaLiveRunStartedAt
-      if (streamState?.runGeneration != null && typeof messageRunGeneration === 'number') {
-        return messageRunGeneration === streamState.runGeneration
-      }
-      return startedAt == null || messageRunStartedAt == null || messageRunStartedAt === startedAt
-    })
-    return groupIntoTurns(currentRunMessages, sessionModelId)
-      .flatMap((group) => group.type === 'assistant-turn'
-        ? buildTaskProgressDataForTurn(group).taskActivities
-        : [])
-  }, [liveMessages, sessionModelId, startedAt, streamState?.runGeneration])
-
   const contextCompaction = React.useMemo(
     () => getContextCompactionProgress(liveMessages ?? [], streamState?.isCompacting, streamState?.contextCompaction),
     [liveMessages, streamState?.isCompacting, streamState?.contextCompaction],
@@ -1086,6 +1084,10 @@ export const AgentMessages = React.memo(function AgentMessages({
       activeRunStartedAt: streamState?.startedAt,
     })
   }, [allGroups, liveMessages, streaming, streamState?.startedAt])
+  const liveTaskActivities = React.useMemo(
+    () => buildLiveTaskActivities(allGroups, liveGroupSet),
+    [allGroups, liveGroupSet],
+  )
 
   // 压缩过程由底部 Progress Overlay 独立承载，不占用对话历史、迷你地图或用户锚点。
   // Pi 的 text_start/thinking_start 会产生没有可见 DOM 的空内容块；过滤掉对应的 live turn，
@@ -1117,13 +1119,17 @@ export const AgentMessages = React.memo(function AgentMessages({
   const structuralGroups = structuralGroupsRef.current
 
   // 搜索记录与迷你地图一样只依赖结构快照，流式 token 不触发全文重建。
+  const userNavigationGroups = React.useMemo(
+    () => structuralGroups.filter((group) => group.type === 'user'),
+    [structuralGroups],
+  )
   const localSearchRecordInputs = React.useMemo<LocalSearchRecordInput[]>(
-    () => toTranscript(structuralGroups).map((turn, index) => ({
-      messageId: getGroupId(structuralGroups[index]!),
+    () => toTranscript(userNavigationGroups).map((turn, index) => ({
+      messageId: getGroupId(userNavigationGroups[index]!),
       role: turn.role,
       text: turn.text,
     })),
-    [structuralGroups],
+    [userNavigationGroups],
   )
   const localSearchRecords = React.useMemo<LocalSearchRecord[]>(
     () => createLocalSearchRecords(localSearchRecordInputs),
@@ -1136,16 +1142,13 @@ export const AgentMessages = React.memo(function AgentMessages({
 
   // 迷你地图数据 — 只依赖结构快照，流式 token 不触发 getGroupPreview 正则
   const minimapItems: MinimapItem[] = React.useMemo(
-    () => structuralGroups.map((group) => ({
+    () => userNavigationGroups.map((group) => ({
       id: getGroupId(group),
-      role: group.type === 'user' ? 'user' as const
-        : group.type === 'system' ? 'status' as const
-        : 'assistant' as const,
+      role: 'user' as const,
       preview: getGroupPreview(group),
-      avatar: group.type === 'user' ? userProfile.avatar : undefined,
-      model: group.type === 'assistant-turn' ? group.model : undefined,
+      avatar: userProfile.avatar,
     })),
-    [structuralGroups, userProfile.avatar]
+    [userNavigationGroups, userProfile.avatar]
   )
 
   // 同步 minimap 缓存到 Tab 级别（供 Tab hover 预览使用）。
@@ -1217,6 +1220,7 @@ export const AgentMessages = React.memo(function AgentMessages({
                 onRewind={onRewind}
                 onAgentHistoryQuoteClick={onAgentHistoryQuoteClick}
                 onCreateTodo={onCreateTodo}
+                onCreateSubSession={onCreateSubSession}
                 onRetry={onRetry}
                 onRetryInNewSession={onRetryInNewSession}
                 onRelinkProjectRoot={onRelinkProjectRoot}

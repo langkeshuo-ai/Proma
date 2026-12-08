@@ -1,10 +1,9 @@
 # Proma 工程约定
 
-Proma 是一个本地优先的 Electron AI 桌面 Agent。仓库是 Bun monorepo；主应用在 `apps/electron`，共享包在 `packages/*`。
+本地优先；使用 Bun，不使用 npm/pnpm。脚本、依赖与包边界以各包 `package.json` 和实际源码为准，不在这里维护副本。
 
 ## 必须遵守
 
-- 使用 **Bun**，不使用 npm/pnpm：`bun run dev`、`bun run typecheck`、`bun test`。
 - 注释、日志和用户可见的工程文档优先使用中文，保留必要技术术语。
 - 不使用 `any`；对象类型优先 `interface`，仅类型导入优先 `import type`。
 - 状态管理统一使用 Jotai。保持组件化、可读、最小设计；避免过度抽象。
@@ -14,41 +13,11 @@ Proma 是一个本地优先的 Electron AI 桌面 Agent。仓库是 Bun monorepo
 - 功能改动应有 BDD 风格的可执行测试，至少覆盖正常路径和主要边界。
 - 改动 UI 时复用既有 Radix/shadcn primitives 与主题变量；重视空状态、键盘操作、加载态和深浅主题。
 
-## 常用命令
-
-```bash
-# 开发
-bun run dev
-
-# 构建 / 类型检查 / 测试
-bun run build
-bun run electron:build
-bun run typecheck
-bun test
-
-# 打包（apps/electron 内）
-bun run dist:mac
-bun run dist:win
-bun run dist:linux
-bun run dist:fast
-```
+## 验证与边界
 
 对单一变更优先运行最小相关测试，再运行 `bun run typecheck`。改运行时依赖、external 清单或打包规则后，至少运行 `bun run electron:build`；涉及发布产物时运行目标平台的打包冒烟验证。
 
-## 目录与边界
-
-```text
-apps/electron/                    Electron 主应用
-  src/main/lib/                   主进程服务、Agent/Pi runtime、持久化
-  src/preload/                    类型安全 IPC bridge
-  src/renderer/                   React + Vite + Tailwind UI
-  default-skills/                 随应用分发的默认 Skills
-packages/shared/                  类型、IPC 常量、通用工具
-packages/core/                    Provider 适配器、SSE、代码高亮
-packages/session-core/            会话通用能力
-packages/ui/                      跨应用共享 UI
-release-notes/                    版本发布日志
-```
+运行时依赖须核验生产导入、external 与 app-local 同步闭包；受管指令须核验显式授权路径接线。修改默认 Skill 时同步递增其 `SKILL.md` frontmatter 的 patch 版本，确保老工作区收到升级。
 
 ### IPC 是四层契约
 
@@ -67,13 +36,8 @@ release-notes/                    版本发布日志
 - 旧项目 `CLAUDE.md` 仅是兼容输入，不能自动覆盖、合并或删除用户文件。
 - 改动 Agent 工具、权限或上下文路径时，检查工作区隔离、附加目录边界、会话恢复与 Automation/Collaboration 的回归。
 
-### 默认 Skills
-
-修改 `apps/electron/default-skills/<skill>/` 的任何内容时，必须同步递增该 Skill `SKILL.md` frontmatter 的 `version`（patch +1），否则老工作区不会收到升级。
-
 ## 版本、提交与文档
 
 - **每次改动都必须递增版本号**：代码、UI、默认 Skills、文档或工程配置的任何提交，至少将对应交付物的 patch 版本 +1；跨多个可发布包时逐个递增受影响包。
-- `apps/electron/package.json` 是桌面应用版本；`packages/*/package.json` 是各共享包版本；默认 Skill 改动还必须递增其 `SKILL.md` frontmatter 的 `version`。
 - 仅在功能行为、安装方式或用户流程发生变化时更新 README / tutorial / release notes；改文档前先取得用户授权。
 - 提交前检查 `git diff`，不要覆盖用户已有改动或提交无关文件。

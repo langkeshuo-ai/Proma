@@ -58,7 +58,7 @@ export function SelectionActionPopover({
             }}
           >
             <MessageSquarePlus className="size-4" />
-            {onOpenExplorationBranch ? '探索此分支' : onOpenTemporaryAgent ? '打开临时 Agent' : '打开右侧问答'}
+            {onOpenExplorationBranch ? '探索此分支' : onOpenTemporaryAgent ? '打开临时 Agent' : '打开侧边聊天'}
           </button>
         )}
       </div>

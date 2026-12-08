@@ -14,7 +14,7 @@ import { MainArea } from '@/components/tabs/MainArea'
 import { appModeAtom } from '@/atoms/app-mode'
 import { agentDiffPanelTabAtom, agentSessionComponentOpenMapAtom, agentSessionsAtom, agentSidePanelLayoutAtomFamily, agentSidePanelLayoutMapAtom, agentSidePanelSplitMapAtom, currentAgentSessionIdAtom, currentSessionSidePanelOpenAtom, isWorkspaceComponentTab, pruneAgentSidePanelLayouts, fileBrowserExpandedPathsAtom, fileBrowserScrollTopMapAtom, pruneFileBrowserStateMap } from '@/atoms/agent-atoms'
 import { leftSidebarWidthAtom } from '@/atoms/sidebar-atoms'
-import { sidebarCollapsedAtom } from '@/atoms/tab-atoms'
+import { activeTabIdAtom, closeTab, sidebarCollapsedAtom, tabsAtom } from '@/atoms/tab-atoms'
 import { clampRightPanelWidth, getRightPanelMaxWidth } from './right-panel-layout'
 import { automationFormAtom } from '@/atoms/automation-atoms'
 import { activeViewAtom } from '@/atoms/active-view'
@@ -27,6 +27,7 @@ import { SettingsPanel } from '@/components/settings/SettingsPanel'
 import { detectIsWindows } from '@/lib/platform'
 import { getWindowTitlebarContentInsetClass } from '@/lib/window-titlebar-layout'
 import { cn } from '@/lib/utils'
+import { newAgentTaskDraftAtom } from '@/atoms/draft-session-atoms'
 import { Toaster } from '@/components/ui/sonner'
 
 const MIN_RIGHT_PANEL_WIDTH = 300
@@ -51,6 +52,7 @@ function isExpandedWorkspaceTab(tab: string | undefined): boolean {
       || tab.startsWith('terminal:')
       || tab.startsWith('exploration:')
       || tab === 'delegation'
+      || tab.startsWith('delegation:')
     ),
   )
 }
@@ -75,6 +77,12 @@ export function AppShell(): React.ReactElement {
   const { workspaces, currentWorkspaceId } = useProjectActions()
   const currentWorkspace = workspaces.find((workspace) => workspace.id === currentWorkspaceId)
   const currentSessionId = useAtomValue(currentAgentSessionIdAtom)
+  const setCurrentAgentSessionId = useSetAtom(currentAgentSessionIdAtom)
+  const tabs = useAtomValue(tabsAtom)
+  const activeTabId = useAtomValue(activeTabIdAtom)
+  const setTabs = useSetAtom(tabsAtom)
+  const setActiveTabId = useSetAtom(activeTabIdAtom)
+  const [newAgentTaskDraft, setNewAgentTaskDraft] = useAtom(newAgentTaskDraftAtom)
   const activeRightPanelTab = useAtomValue(agentDiffPanelTabAtom).get(currentSessionId ?? '')
   const setAgentDiffPanelTabs = useSetAtom(agentDiffPanelTabAtom)
   const setAgentSessionComponentOpenMap = useSetAtom(agentSessionComponentOpenMapAtom)
@@ -83,7 +91,27 @@ export function AppShell(): React.ReactElement {
   const automationForm = useAtomValue(automationFormAtom)
   const settingsOpen = useAtomValue(settingsOpenAtom)
   const setSettingsOpen = useSetAtom(settingsOpenAtom)
+  const [activeView, setActiveView] = useAtom(activeViewAtom)
   const appContentRef = React.useRef<HTMLDivElement>(null)
+
+  // 纯渲染任务草稿一旦离开会话界面就丢弃，确保不会留下不可见的临时入口。
+  React.useEffect(() => {
+    if (!newAgentTaskDraft) return
+    const activeTab = activeTabId ? tabs.find((tab) => tab.id === activeTabId) : undefined
+    const isDraftActive = activeView === 'conversations'
+      && appMode === 'agent'
+      && activeTab?.type === 'agent'
+      && activeTab.sessionId === newAgentTaskDraft.id
+    if (isDraftActive) return
+
+    const result = closeTab(tabs, activeTabId, newAgentTaskDraft.id)
+    if (result.tabs.length !== tabs.length || result.activeTabId !== activeTabId) {
+      setTabs(result.tabs)
+      setActiveTabId(result.activeTabId)
+    }
+    if (currentSessionId === newAgentTaskDraft.id) setCurrentAgentSessionId(null)
+    setNewAgentTaskDraft(null)
+  }, [activeTabId, activeView, appMode, currentSessionId, newAgentTaskDraft, setActiveTabId, setCurrentAgentSessionId, setNewAgentTaskDraft, setTabs, tabs])
 
   // Settings 覆盖原内容时，用 inert 移除后台焦点目标；不能在仍持有焦点的节点上设置 aria-hidden。
   React.useLayoutEffect(() => {
@@ -91,7 +119,6 @@ export function AppShell(): React.ReactElement {
   }, [settingsOpen])
 
   // 定时任务表单打开时隐藏右侧文件面板，让中间区域扩展到全宽（表单内含自己的右栏配置）
-  const [activeView, setActiveView] = useAtom(activeViewAtom)
   const productivityTools = useAtomValue(productivityToolsAtom)
   React.useEffect(() => {
     if (!productivityTools.obsidianEnabled && activeView === 'vault') setActiveView('conversations')

@@ -19,6 +19,8 @@ export interface SystemPrompt {
   createdAt: number
   /** 更新时间 */
   updatedAt: number
+  /** 用户提示词资产分组；未设置时归入“未分组” */
+  group?: string
 }
 
 /** 系统提示词配置（存储在 ~/.proma/system-prompts.json） */
@@ -35,13 +37,42 @@ export interface SystemPromptConfig {
 export interface SystemPromptCreateInput {
   name: string
   content: string
+  group?: string
 }
 
 /** 更新提示词输入 */
 export interface SystemPromptUpdateInput {
   name?: string
   content?: string
+  group?: string
 }
+
+/** 使用 Agent 整理当前输入或提示词资产的请求。 */
+export interface PromptAssistantInput {
+  parentSessionId: string
+  workspaceId?: string
+  mode: 'organize' | 'group'
+  content?: string
+  conversationContext?: string
+}
+
+/** Agent 整理/分组的结果。 */
+export interface PromptAssistantResult {
+  content?: string
+  groups?: Array<{ promptId: string; group: string }>
+  childSessionId: string
+}
+
+/** 仅重写输入框草稿，不创建会话或调用工具。 */
+export interface PromptEnhancementInput {
+  kind: 'agent' | 'chat'
+  channelId: string
+  modelId: string
+  content: string
+  conversationContext: string
+}
+
+export const PROMPT_ENHANCEMENT_CONTEXT_MAX_CHARS = 16_000
 
 /** 内置默认提示词 ID */
 export const BUILTIN_DEFAULT_ID = 'builtin-default'
@@ -133,4 +164,7 @@ export const SYSTEM_PROMPT_IPC_CHANNELS = {
   UPDATE_APPEND_SETTING: 'system-prompt:update-append-setting',
   /** 设置默认提示词 */
   SET_DEFAULT: 'system-prompt:set-default',
+  /** 使用子代理整理当前输入或提示词资产 */
+  ASSIST: 'system-prompt:assist',
+  ENHANCE: 'system-prompt:enhance',
 } as const

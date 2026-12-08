@@ -2,25 +2,25 @@
  * LeftSidebar - 左侧导航栏
  *
  * 包含：
- * - Chat/Agent 模式切换器
+ * - 侧栏折叠控件
  * - 导航菜单项（点击切换主内容区视图）
  * - 置顶对话区域（可展开/收起）
- * - 对话列表（新对话按钮 + 右键菜单 + 按 updatedAt 降序排列）
+ * - 历史对话列表（保留已有记录、右键菜单与排序；新建入口统一 Agent）
  */
 
 import * as React from 'react'
+import { ACTIVITY_SESSION_ACTION_EVENT, parseActivitySessionAction } from '@/lib/activity-session-actions'
+import { activityDelegationsAtomFamily, activitySessionMetaAtomFamily, updateActivitySessionMetaAtom, removeActivitySessionMetaAtom, refreshActivityDelegationsAtomFamily } from '@/atoms/activity-atoms'
 import { useAtom, useSetAtom, useAtomValue, useStore } from 'jotai'
 import { toast } from 'sonner'
 import { Pin, PinOff, Star, Settings, Plus, CirclePlus, Trash2, Pencil, PanelLeft, PanelRight, ArrowRightLeft, Search, Archive, ArchiveRestore, ArrowLeft, Bot, MessageSquare, MoreHorizontal, FolderOpen, FolderInput, FolderPlus, Clock, CalendarDays, ChevronRight, ChevronDown, ChevronUp, ChevronsDownUp, Blocks, Brain, ListTodo, GitBranch, Download, Loader2, RotateCw, Info } from 'lucide-react'
 import { cn } from '@/lib/utils'
 import { Tooltip, TooltipTrigger, TooltipContent } from '@/components/ui/tooltip'
-import { ModeSwitcher } from './ModeSwitcher'
 import { SearchDialog } from './SearchDialog'
 import { UserAvatar } from '@/components/chat/UserAvatar'
 import { activeViewAtom, agentSkillsTabAtom } from '@/atoms/active-view'
 import { automationFormAtom, automationsAtom } from '@/atoms/automation-atoms'
 import { planningTabAtom } from '@/atoms/planning-atoms'
-import { appModeAtom, type AppMode } from '@/atoms/app-mode'
 import { settingsOpenAtom, settingsTabAtom } from '@/atoms/settings-tab'
 import {
   conversationsAtom,
@@ -30,11 +30,11 @@ import {
   conversationContextLengthAtom,
   conversationThinkingEnabledAtom,
   conversationParallelModeAtom,
-  agentSideChatMapAtom,
   conversationQuotedSelectionMapAtom,
 } from '@/atoms/chat-atoms'
 import {
   agentSessionsAtom,
+  activityDelegationSnapshotsAtom,
   agentSDKMessagesCacheAtom,
   currentAgentSessionIdAtom,
   agentSessionIndicatorMapAtom,
@@ -58,8 +58,10 @@ import {
   agentSidePanelOpenMapAtom,
   agentSidePanelOpenAtomFamily,
   agentSideDelegationMapAtom,
+  agentSideChatMapAtom,
   agentSidePanelSplitMapAtom,
   getDelegationSidePanelTab,
+  getDelegationSessionIdFromSidePanelTab,
   openWorkspaceComponentAtom,
   agentStreamingStatesAtom,
   liveMessagesMapAtom,
@@ -97,13 +99,14 @@ import { userProfileAtom } from '@/atoms/user-profile'
 import { sidebarViewModeAtom } from '@/atoms/sidebar-atoms'
 import { searchDialogOpenAtom } from '@/atoms/search-atoms'
 import { hasUpdateAtom, updateStatusAtom, type UpdateStatus } from '@/atoms/updater'
-import { draftSessionIdsAtom } from '@/atoms/draft-session-atoms'
+import { createNewAgentTaskDraftId, draftSessionIdsAtom, newAgentTaskDraftAtom } from '@/atoms/draft-session-atoms'
 import { clearBrowserSessionStateAtom } from '@/atoms/browser-atoms'
 import { hasEnvironmentIssuesAtom } from '@/atoms/environment'
 import { conversationPromptIdAtom } from '@/atoms/system-prompt-atoms'
 import { useCreateSession } from '@/hooks/useCreateSession'
 import { useOpenSession } from '@/hooks/useOpenSession'
 import { useSyncActiveTabSideEffects } from '@/hooks/useSyncActiveTabSideEffects'
+import { getPrimaryAreaMode } from '@/lib/main-area-navigation'
 import { productivityToolsAtom, sessionHoverPreviewEnabledAtom } from '@/atoms/ui-preferences'
 import { CollapsedWorkspacePopover } from '@/components/agent/CollapsedWorkspacePopover'
 import { CollapsedToolsPopover, type CollapsedToolItem } from '@/components/agent/CollapsedToolsPopover'
@@ -120,7 +123,6 @@ import {
 } from '@/components/session-preview/SessionMiniMapPopover'
 import { detectIsMac } from '@/lib/platform'
 import { ShortcutKeycaps } from '@/components/shortcuts/ShortcutKeycaps'
-import { getActiveAccelerator, getAcceleratorDisplay } from '@/lib/shortcut-registry'
 import { rememberStopGenerationTarget } from '@/lib/stop-generation-target'
 import { markSessionCompletionViewed } from '@/lib/agent-completion-presence'
 import {
@@ -135,13 +137,12 @@ import {
   collectAgentSessionTreeIds,
   countSettledDelegatedChildren,
   getAgentSessionTreeIndicatorStatus,
-  getDelegatedChildSessionStatus,
   getDelegationStatusIconClass,
   groupArchivedAgentSessionsByProject,
   isAgentSessionVisibleInTrees,
   isDelegationObservationVisible,
   removeDelegatedSessionSelection,
-  replaceAgentSessionInFreshnessOrder,
+
   selectDelegatedSession,
   sortAgentSessionsByUpdatedAtDesc,
 } from '@/lib/agent-session-list'
@@ -485,12 +486,7 @@ function isHiddenAutomationSession(session: AgentSessionMeta): boolean {
   return !!session.sourceAutomationId && !session.pinned
 }
 
-function getDelegatedChildStatus(
-  session: AgentSessionMeta,
-  agentIndicatorMap: Map<string, SessionIndicatorStatus>,
-): SessionIndicatorStatus {
-  return getDelegatedChildSessionStatus(session, agentIndicatorMap)
-}
+
 
 function getSessionTreeStatus(
   item: AgentSessionTreeItem,
@@ -522,7 +518,7 @@ function collectDelegatedSessionTreeIds(sessions: AgentSessionMeta[], rootSessio
     changed = false
     for (const session of sessions) {
       if (ids.has(session.id)) continue
-      // 与主进程迁移逻辑保持一致：只处理协作委派子会话。
+      // 与主进程迁移逻辑保持一致：只处理协作委派子代理。
       if (!session.sourceDelegationId) continue
       if (
         (session.parentSessionId && ids.has(session.parentSessionId))
@@ -556,8 +552,8 @@ function getSyncableDelegatedChildren(
 }
 
 /**
- * 解归档时收集应跟随父会话一起恢复的子会话：
- * 已归档、非 draft、非隐藏自动任务会话的委派子会话。
+ * 解归档时收集应跟随父会话一起恢复的子代理：
+ * 已归档、非 draft、非隐藏自动任务会话的委派子代理。
  */
 function getArchivedDelegatedChildren(
   sessions: AgentSessionMeta[],
@@ -616,6 +612,8 @@ export function LeftSidebar({ width, noTransition }: LeftSidebarProps): React.Re
   const [currentConversationId, setCurrentConversationId] = useAtom(currentConversationIdAtom)
   const draftSessionIds = useAtomValue(draftSessionIdsAtom)
   const setDraftSessionIds = useSetAtom(draftSessionIdsAtom)
+  const currentNewAgentTaskDraft = useAtomValue(newAgentTaskDraftAtom)
+  const setNewAgentTaskDraft = useSetAtom(newAgentTaskDraftAtom)
   const setAgentMessagesCache = useSetAtom(agentSDKMessagesCacheAtom)
 
   /** 待删除对话 ID，非空时显示确认弹窗 */
@@ -636,10 +634,6 @@ export function LeftSidebar({ width, noTransition }: LeftSidebarProps): React.Re
   const [collapsedWorkspaceIds, setCollapsedWorkspaceIds] = React.useState<Set<string>>(new Set())
   /** 归档项目默认折叠；只记录用户主动展开的项目，避免影响活跃视图的临时状态。 */
   const [expandedArchivedProjectIds, setExpandedArchivedProjectIds] = React.useState<Set<string>>(new Set())
-  /** 记录已展开的委派母会话；默认收起，避免批量派遣后撑满侧栏 */
-  const [expandedDelegationParentIds, setExpandedDelegationParentIds] = React.useState<Set<string>>(new Set())
-  /** 记录用户手动收起的委派母会话；用于覆盖“当前子会话自动展开”的兜底可见性 */
-  const [collapsedDelegationParentIds, setCollapsedDelegationParentIds] = React.useState<Set<string>>(new Set())
   /** 项目拖拽排序状态 */
   const [dragProjectId, setDragProjectId] = React.useState<string | null>(null)
   const [projectDropIndicator, setProjectDropIndicator] = React.useState<{ id: string; position: 'before' | 'after' } | null>(null)
@@ -651,7 +645,7 @@ export function LeftSidebar({ width, noTransition }: LeftSidebarProps): React.Re
   const [relativeTimeNow, setRelativeTimeNow] = React.useState(() => Date.now())
   const [userProfile, setUserProfile] = useAtom(userProfileAtom)
   const streamingIds = useAtomValue(streamingConversationIdsAtom)
-  const mode = useAtomValue(appModeAtom)
+  const mode = getPrimaryAreaMode()
   const isMac = React.useMemo(() => detectIsMac(), [])
   const hasUpdate = useAtomValue(hasUpdateAtom)
   const updateStatus = useAtomValue(updateStatusAtom)
@@ -679,7 +673,9 @@ export function LeftSidebar({ width, noTransition }: LeftSidebarProps): React.Re
     activeRightWorkspaceSplit,
   )
   const activeDelegationSessionId = isDelegationVisible
-    ? sideDelegationMap.get(activeParentSessionId) ?? null
+    ? getDelegationSessionIdFromSidePanelTab(activeRightWorkspaceTab ?? 'delegation')
+      ?? (sideDelegationMap.get(activeParentSessionId) ?? []).at(-1)
+      ?? null
     : null
   const isWorkspaceComponentActive = React.useCallback(
     (component: WorkspaceComponentTab): boolean => activeRightWorkspaceTab === component,
@@ -696,7 +692,6 @@ export function LeftSidebar({ width, noTransition }: LeftSidebarProps): React.Re
   const setSessionPathMap = useSetAtom(agentSessionPathMapAtom)
   const [currentWorkspaceId, setCurrentWorkspaceId] = useAtom(currentAgentWorkspaceIdAtom)
   const [workspaces, setWorkspaces] = useAtom(agentWorkspacesAtom)
-  const setMode = useSetAtom(appModeAtom)
 
   // 当前项目能力（MCP + Skill 计数）
   const [capabilities, setCapabilities] = React.useState<WorkspaceCapabilities | null>(null)
@@ -708,9 +703,30 @@ export function LeftSidebar({ width, noTransition }: LeftSidebarProps): React.Re
   // 会话高亮按"激活 Tab 所属会话"判定：预览 Tab 激活时其 owner 会话仍保持高亮
   const activeSessionId = useAtomValue(activeSessionIdAtom)
   const [sidebarCollapsed, setSidebarCollapsed] = useAtom(sidebarCollapsedAtom)
-  const { createChat, createAgent } = useCreateSession()
+  const { createAgent } = useCreateSession()
   const openSession = useOpenSession()
   const syncActiveTabSideEffects = useSyncActiveTabSideEffects()
+
+  /** 进入纯渲染的新建任务草稿；发送首条任务时才创建后端会话。 */
+  const startNewAgentTask = React.useCallback(async (workspaceId?: string): Promise<void> => {
+    const targetWorkspaceId = workspaceId ?? currentWorkspaceId ?? undefined
+    if (currentNewAgentTaskDraft) {
+      const result = closeTab(tabs, activeTabId, currentNewAgentTaskDraft.id)
+      setTabs(result.tabs)
+      setActiveTabId(result.activeTabId)
+    }
+    if (targetWorkspaceId && targetWorkspaceId !== currentWorkspaceId) {
+      setCurrentWorkspaceId(targetWorkspaceId)
+      window.electronAPI.updateSettings({ agentWorkspaceId: targetWorkspaceId }).catch(console.error)
+    }
+    const draft = {
+      id: createNewAgentTaskDraftId(),
+      workspaceId: targetWorkspaceId,
+    }
+    setNewAgentTaskDraft(draft)
+    openSession('agent', draft.id, '新建任务', { bypassSettingsGuard: true })
+    setActiveView('conversations')
+  }, [activeTabId, closeTab, currentNewAgentTaskDraft, currentWorkspaceId, openSession, setActiveTabId, setActiveView, setCurrentWorkspaceId, setNewAgentTaskDraft, setTabs, tabs])
   const store = useStore()
   const sidebarRootRef = React.useRef<HTMLDivElement>(null)
   const quickSwitchTargetsRef = React.useRef<QuickSwitchTarget[]>([])
@@ -725,7 +741,6 @@ export function LeftSidebar({ width, noTransition }: LeftSidebarProps): React.Re
   const [viewMode, setViewMode] = useAtom(sidebarViewModeAtom)
   const searchDialogOpen = useAtomValue(searchDialogOpenAtom)
   const setSearchDialogOpen = useSetAtom(searchDialogOpenAtom)
-  const newChatShortcutLabel = getAcceleratorDisplay(getActiveAccelerator('new-session'))
 
   /** 归档会话只在用户打开归档视图时加载；active 视图只保留未归档元数据。 */
   const refreshAgentSidebarSessions = React.useCallback(async (includeArchived: boolean): Promise<void> => {
@@ -828,11 +843,12 @@ export function LeftSidebar({ width, noTransition }: LeftSidebarProps): React.Re
       let changed = false
       const map = new Map(prev)
       if (map.delete(id)) changed = true
-      for (const [sessionId, conversationId] of map) {
-        if (conversationId === id) {
-          map.delete(sessionId)
-          changed = true
-        }
+      for (const [ownerSessionId, sideChatIds] of map) {
+        if (!sideChatIds.includes(id)) continue
+        const remaining = sideChatIds.filter((sideChatId) => sideChatId !== id)
+        if (remaining.length > 0) map.set(ownerSessionId, remaining)
+        else map.delete(ownerSessionId)
+        changed = true
       }
       return changed ? map : prev
     })
@@ -912,11 +928,10 @@ export function LeftSidebar({ width, noTransition }: LeftSidebarProps): React.Re
     [pendingRestoreProjectRootId, workspaces],
   )
 
-  /** 待删除 Agent 会话下的委派子会话数量，用于删除确认弹窗提示是否级联删除 */
-  const pendingDeleteChildCount = React.useMemo<number>(() => {
-    if (!pendingDeleteId || mode !== 'agent') return 0
-    return getDirectDelegatedChildren(agentSessions, pendingDeleteId).length
-  }, [agentSessions, mode, pendingDeleteId])
+  const pendingDeleteSession = useAtomValue(activitySessionMetaAtomFamily(pendingDeleteId ?? ''))
+  const pendingDeleteChildren = useAtomValue(activityDelegationsAtomFamily(pendingDeleteId ?? ''))
+  /** 归档补读也能更新确认目标和级联提示，不依赖侧栏列表是否包含子代理。 */
+  const pendingDeleteChildCount = mode === 'agent' ? pendingDeleteChildren.length : 0
 
   React.useEffect(() => {
     if (!currentWorkspaceSlug || mode !== 'agent') {
@@ -931,7 +946,7 @@ export function LeftSidebar({ width, noTransition }: LeftSidebarProps): React.Re
 
   /** 置顶对话列表（仅活跃模式显示，排除 draft） */
   const pinnedConversations = React.useMemo(
-    () => viewMode === 'active' ? conversations.filter((c) => c.pinned && !draftSessionIds.has(c.id)) : [],
+    () => viewMode === 'active' ? conversations.filter((c) => c.pinned && !c.isDraft && !draftSessionIds.has(c.id)) : [],
     [conversations, viewMode, draftSessionIds]
   )
 
@@ -970,8 +985,8 @@ export function LeftSidebar({ width, noTransition }: LeftSidebarProps): React.Re
   const conversationGroups = React.useMemo(
     () => {
       const filtered = viewMode === 'archived'
-        ? conversations.filter((c) => c.archived && !draftSessionIds.has(c.id))
-        : conversations.filter((c) => !c.archived && !c.pinned && !draftSessionIds.has(c.id))
+        ? conversations.filter((c) => c.archived && !c.isDraft && !draftSessionIds.has(c.id))
+        : conversations.filter((c) => !c.archived && !c.pinned && !c.isDraft && !draftSessionIds.has(c.id))
       return groupByDate(filtered)
     },
     [conversations, viewMode, draftSessionIds]
@@ -979,7 +994,7 @@ export function LeftSidebar({ width, noTransition }: LeftSidebarProps): React.Re
 
   /** 已归档对话数量 */
   const archivedConversationCount = React.useMemo(
-    () => conversations.filter((c) => c.archived).length,
+    () => conversations.filter((c) => c.archived && !c.isDraft).length,
     [conversations]
   )
 
@@ -1063,10 +1078,9 @@ export function LeftSidebar({ width, noTransition }: LeftSidebarProps): React.Re
   }, [mode, setViewMode])
 
   /** 选择对话（打开或聚焦标签页） */
-  const handleSelectConversation = React.useCallback((id: string, title: string): void => {
-    openSession('chat', id, title)
+  const handleSelectConversation = React.useCallback((_id: string, _title: string): void => {
     setActiveView('conversations')
-  }, [openSession, setActiveView])
+  }, [setActiveView])
 
   /** 请求删除对话（弹出确认框） */
   const handleRequestDelete = React.useCallback((id: string): void => {
@@ -1143,41 +1157,50 @@ export function LeftSidebar({ width, noTransition }: LeftSidebarProps): React.Re
       const sessionId = pendingDeleteId
       // activeSessionId 会把 Preview Tab 归一化为其所属 Agent 会话，不能只比较 Tab ID。
       const deletingActiveSession = activeSessionId === sessionId
-      // 级联删除时在发起 IPC 前固定子会话快照，确保删除范围与弹窗展示一致，
-      // 避免弹窗打开期间新增的子会话被意外删除。
+      // 级联删除时在发起 IPC 前固定子代理快照，确保删除范围与弹窗展示一致，
+      // 避免弹窗打开期间新增的子代理被意外删除。
       const childIds = cascade
-        ? getDirectDelegatedChildren(store.get(agentSessionsAtom), sessionId).map((child) => child.id)
+        ? store.get(activityDelegationsAtomFamily(sessionId)).map((child) => child.id)
         : []
 
       try {
-        // 先删子后删父：若子会话删除中途失败，父会话仍在，UI 一致性更好。
+        // 先删子后删父：若子代理删除中途失败，父会话仍在，UI 一致性更好。
         if (childIds.length > 0) {
+          const deletedChildIds: string[] = []
           const failedChildIds: string[] = []
           for (const childId of childIds) {
             try {
               await window.electronAPI.deleteAgentSession(childId)
+              store.set(removeActivitySessionMetaAtom, childId)
+              deletedChildIds.push(childId)
             } catch (error) {
-              console.error(`[侧边栏] 级联删除子会话失败 (${childId}):`, error)
+              console.error(`[侧边栏] 级联删除子代理失败 (${childId}):`, error)
               failedChildIds.push(childId)
             }
           }
-          if (failedChildIds.length > 0) {
-            toast.error(`部分子会话删除失败（${failedChildIds.length} 个），请手动清理`)
-          }
-          closeArchivedAgentTabs(childIds)
-          for (const childId of childIds) {
-            setExpandedDelegationParentIds((prev) => deleteSetEntry(prev, childId))
-            setAgentMessagesCache((prev) => {
-              if (!prev.has(childId)) return prev
-              const next = new Map(prev)
-              next.delete(childId)
-              return next
+          if (deletedChildIds.length > 0) {
+            closeArchivedAgentTabs(deletedChildIds)
+            const deletedIds = new Set(deletedChildIds)
+            setDraftSessionIds((prev) => {
+              const next = new Set(prev)
+              for (const childId of deletedIds) next.delete(childId)
+              return next.size === prev.size ? prev : next
             })
+            setAgentMessagesCache((prev) => {
+              const next = new Map(prev)
+              for (const childId of deletedIds) next.delete(childId)
+              return next.size === prev.size ? prev : next
+            })
+          }
+          if (failedChildIds.length > 0) {
+            toast.error(`部分子代理删除失败（${failedChildIds.length} 个），已保留父会话和失败子代理，请重试`)
+            return
           }
         }
 
         // 先由主进程确认删除成功，再清理本地状态；失败时保留当前会话与输入，避免假删除。
         await window.electronAPI.deleteAgentSession(sessionId)
+        store.set(removeActivitySessionMetaAtom, sessionId)
         // 刷新失败不应中断已成功删除会话的本地收尾，否则会残留一个指向已删除数据的 Tab。
         await refreshAgentSidebarSessions(viewMode === 'archived').catch((refreshError) => {
           console.error('[侧边栏] 刷新 Agent 会话列表失败:', refreshError)
@@ -1198,7 +1221,7 @@ export function LeftSidebar({ width, noTransition }: LeftSidebarProps): React.Re
           return next
         })
         cleanupMapAtoms(sessionId)
-        setExpandedDelegationParentIds((prev) => deleteSetEntry(prev, sessionId))
+
         setAgentMessagesCache((prev) => {
           if (!prev.has(sessionId)) return prev
           const next = new Map(prev)
@@ -1257,7 +1280,7 @@ export function LeftSidebar({ width, noTransition }: LeftSidebarProps): React.Re
 
     // 清理 per-conversation/session Map atoms 条目
     cleanupMapAtoms(pendingDeleteId)
-    setExpandedDelegationParentIds((prev) => deleteSetEntry(prev, pendingDeleteId))
+
 
     try {
       await window.electronAPI.deleteConversation(pendingDeleteId)
@@ -1272,47 +1295,6 @@ export function LeftSidebar({ width, noTransition }: LeftSidebarProps): React.Re
       setPendingDeleteId(null)
     }
   }
-
-  /** 在指定项目中创建 Agent 会话；未指定时使用当前项目 */
-  const createAgentSessionInWorkspace = React.useCallback(async (workspaceId?: string): Promise<void> => {
-    try {
-      const targetWorkspaceId = workspaceId ?? currentWorkspaceId ?? undefined
-      if (targetWorkspaceId && targetWorkspaceId !== currentWorkspaceId) {
-        setCurrentWorkspaceId(targetWorkspaceId)
-        window.electronAPI.updateSettings({ agentWorkspaceId: targetWorkspaceId }).catch(console.error)
-      }
-      const meta = await window.electronAPI.createAgentSession(
-        undefined,
-        agentChannelId || undefined,
-        targetWorkspaceId,
-        agentModelId || undefined,
-      )
-      if (targetWorkspaceId) {
-        setCollapsedWorkspaceIds((prev) => deleteSetEntry(prev, targetWorkspaceId))
-      }
-      setAgentSessions((prev) => [meta, ...prev])
-      // 从全局默认值初始化 per-session 渠道/模型配置
-      if (agentChannelId) {
-        setSessionChannelMap((prev) => {
-          const map = new Map(prev)
-          map.set(meta.id, agentChannelId)
-          return map
-        })
-      }
-      if (agentModelId) {
-        setSessionModelMap((prev) => {
-          const map = new Map(prev)
-          map.set(meta.id, agentModelId)
-          return map
-        })
-      }
-      // 打开新标签页
-      openSession('agent', meta.id, meta.title)
-      setActiveView('conversations')
-    } catch (error) {
-      console.error('[侧边栏] 创建 Agent 会话失败:', error)
-    }
-  }, [agentChannelId, agentModelId, currentWorkspaceId, openSession, setActiveView, setAgentSessions, setCurrentWorkspaceId, setSessionChannelMap, setSessionModelMap])
 
   /** 切换当前项目；点击当前已选中工作区标题时则折叠/展开其会话列表 */
   const handleSelectProject = React.useCallback((workspaceId: string): void => {
@@ -1338,26 +1320,7 @@ export function LeftSidebar({ width, noTransition }: LeftSidebarProps): React.Re
     setExpandedArchivedProjectIds((prev) => toggleSetEntry(prev, groupId))
   }, [])
 
-  const handleToggleDelegationParent = React.useCallback((sessionId: string, expanded: boolean): void => {
-    if (expanded) {
-      setExpandedDelegationParentIds((prev) => deleteSetEntry(prev, sessionId))
-      setCollapsedDelegationParentIds((prev) => {
-        if (prev.has(sessionId)) return prev
-        const next = new Set(prev)
-        next.add(sessionId)
-        return next
-      })
-      return
-    }
 
-    setCollapsedDelegationParentIds((prev) => deleteSetEntry(prev, sessionId))
-    setExpandedDelegationParentIds((prev) => {
-      if (prev.has(sessionId)) return prev
-      const next = new Set(prev)
-      next.add(sessionId)
-      return next
-    })
-  }, [])
 
   const canDeleteWorkspace = React.useCallback(
     (workspace: AgentWorkspace): boolean => workspace.slug !== 'default' && workspaces.length > 1,
@@ -1442,14 +1405,7 @@ export function LeftSidebar({ width, noTransition }: LeftSidebarProps): React.Re
 
       setCollapsedWorkspaceIds((prev) => deleteSetEntry(prev, workspaceId))
       setExpandedArchivedProjectIds((prev) => deleteSetEntry(prev, workspaceId))
-      setExpandedDelegationParentIds((prev) => {
-        let changed = false
-        const next = new Set(prev)
-        for (const sessionId of deletedSessionIds) {
-          if (next.delete(sessionId)) changed = true
-        }
-        return changed ? next : prev
-      })
+
 
       if (workspaceId === currentWorkspaceId) {
         const fallback = remainingWorkspaces.find((item) => item.slug === 'default') ?? remainingWorkspaces[0] ?? null
@@ -1724,7 +1680,7 @@ export function LeftSidebar({ width, noTransition }: LeftSidebarProps): React.Re
         openSession('agent', parentSession.id, parentSession.title, {
           onOpened: () => {
             if (store.get(agentSidePanelSplitMapAtom).has(parentSession.id)) {
-              toast.info('请先退出并排模式，再切换子会话', {
+              toast.info('请先退出并排模式，再切换子代理', {
                 id: 'split-delegation-sidebar-navigation',
               })
             }
@@ -1738,7 +1694,7 @@ export function LeftSidebar({ width, noTransition }: LeftSidebarProps): React.Re
             ))
             store.set(agentDiffPanelTabAtom, (previous) => {
               const next = new Map(previous)
-              next.set(parentSession.id, getDelegationSidePanelTab())
+              next.set(parentSession.id, getDelegationSidePanelTab(selectedSession.id))
               return next
             })
             setActiveView('conversations')
@@ -1877,8 +1833,8 @@ export function LeftSidebar({ width, noTransition }: LeftSidebarProps): React.Re
     expandedExtraCountMap,
     collapsedWorkspaceIds,
     expandedArchivedProjectIds,
-    expandedDelegationParentIds,
-    collapsedDelegationParentIds,
+
+
     activeSessionId,
   ])
 
@@ -2019,13 +1975,13 @@ export function LeftSidebar({ width, noTransition }: LeftSidebarProps): React.Re
   const handleAgentRename = React.useCallback(async (id: string, newTitle: string): Promise<void> => {
     try {
       const updated = await window.electronAPI.updateAgentSessionTitle(id, newTitle)
-      setAgentSessions((prev) => replaceAgentSessionInFreshnessOrder(prev, updated))
+      store.set(updateActivitySessionMetaAtom, updated)
       // 同步更新标签页标题
       setTabs((prev) => updateTabTitle(prev, id, newTitle))
     } catch (error) {
       console.error('[侧边栏] 重命名 Agent 会话失败:', error)
     }
-  }, [setAgentSessions, setTabs])
+  }, [store, setTabs])
 
   const closeArchivedAgentTabs = React.useCallback((sessionIds: string[]): void => {
     const ids = new Set(sessionIds)
@@ -2049,17 +2005,17 @@ export function LeftSidebar({ width, noTransition }: LeftSidebarProps): React.Re
     id: string,
     cascade: boolean = true,
   ): Promise<void> => {
-    const sessions = store.get(agentSessionsAtom)
-    const original = sessions.find((s) => s.id === id)
+    const original = store.get(activitySessionMetaAtomFamily(id))
     const delegatedChildren = cascade
-      ? getSyncableDelegatedChildren(sessions, id, draftSessionIds)
+      ? getSyncableDelegatedChildren(store.get(activityDelegationsAtomFamily(id)), id, draftSessionIds)
       : []
     try {
       const updated = await window.electronAPI.togglePinAgentSession(id)
+      store.set(updateActivitySessionMetaAtom, updated)
       const targetPinned = !!updated.pinned
       for (const child of delegatedChildren) {
         if (!!child.pinned !== targetPinned) {
-          await window.electronAPI.togglePinAgentSession(child.id)
+          store.set(updateActivitySessionMetaAtom, await window.electronAPI.togglePinAgentSession(child.id))
         }
       }
       await refreshAgentSidebarSessions(viewMode === 'archived')
@@ -2067,7 +2023,7 @@ export function LeftSidebar({ width, noTransition }: LeftSidebarProps): React.Re
         if (original?.archived && !updated.archived) {
           toast.success('已置顶', { description: '已自动取消归档' })
         } else if (delegatedChildren.length > 0) {
-          toast.success('已置顶', { description: `已同步 ${delegatedChildren.length} 个子会话` })
+          toast.success('已置顶', { description: `已同步 ${delegatedChildren.length} 个子代理` })
         } else {
           toast.success('已置顶')
         }
@@ -2075,13 +2031,13 @@ export function LeftSidebar({ width, noTransition }: LeftSidebarProps): React.Re
         toast.success(
           '已取消置顶',
           delegatedChildren.length > 0
-            ? { description: `已同步 ${delegatedChildren.length} 个子会话` }
+            ? { description: `已同步 ${delegatedChildren.length} 个子代理` }
             : undefined,
         )
       }
     } catch (error) {
       console.error('[侧边栏] 切换 Agent 会话置顶失败:', error)
-      // 级联可能在中途失败，导致部分子会话已切换、部分未切换。
+      // 级联可能在中途失败，导致部分子代理已切换、部分未切换。
       // 重新拉取磁盘真实状态，避免侧边栏与磁盘不一致直到下次重载。
       if (delegatedChildren.length > 0) {
         try {
@@ -2097,23 +2053,24 @@ export function LeftSidebar({ width, noTransition }: LeftSidebarProps): React.Re
   const handleToggleStarAgent = React.useCallback(async (id: string): Promise<void> => {
     try {
       const updated = await window.electronAPI.toggleStarAgentSession(id)
-      setAgentSessions((prev) => replaceAgentSessionInFreshnessOrder(prev, updated))
+      store.set(updateActivitySessionMetaAtom, updated)
     } catch (error) {
       console.error('[侧边栏] 切换 Agent 会话星标失败:', error)
     }
-  }, [setAgentSessions])
+  }, [store])
 
   /** 切换 Agent 会话归档状态 */
   const handleToggleArchiveAgent = React.useCallback(async (id: string): Promise<void> => {
-    const sessions = store.get(agentSessionsAtom)
-    // 在 try 外追踪级联状态，便于失败时重新同步与关闭已归档子会话的标签页。
+    const sessions = store.get(activityDelegationsAtomFamily(id))
+    // 在 try 外追踪级联状态，便于失败时重新同步与关闭已归档子代理的标签页。
     let cascaded = false
     const changedChildIds: string[] = []
     try {
       const updated = await window.electronAPI.toggleArchiveAgentSession(id)
+      store.set(updateActivitySessionMetaAtom, updated)
       const targetArchived = !!updated.archived
-      // 归档：同步未归档的子会话一起进归档
-      // 解归档：同步已归档的子会话一起恢复（修复"归档是单向级联"问题）
+      // 归档：同步未归档的子代理一起进归档
+      // 解归档：同步已归档的子代理一起恢复（修复"归档是单向级联"问题）
       const delegatedChildren = targetArchived
         ? getSyncableDelegatedChildren(sessions, id, draftSessionIds)
         : getArchivedDelegatedChildren(sessions, id, draftSessionIds)
@@ -2123,9 +2080,10 @@ export function LeftSidebar({ width, noTransition }: LeftSidebarProps): React.Re
         if (!!child.archived !== targetArchived) {
           try {
             const childUpdated = await window.electronAPI.toggleArchiveAgentSession(child.id)
+            store.set(updateActivitySessionMetaAtom, childUpdated)
             changedChildIds.push(childUpdated.id)
           } catch (childError) {
-            console.error(`[侧边栏] 级联归档子会话失败 (${child.id}):`, childError)
+            console.error(`[侧边栏] 级联归档子代理失败 (${child.id}):`, childError)
             failedChildIds.push(child.id)
           }
         }
@@ -2138,18 +2096,18 @@ export function LeftSidebar({ width, noTransition }: LeftSidebarProps): React.Re
         closeArchivedAgentTabs([updated.id, ...changedChildIds])
       }
       if (failedChildIds.length > 0) {
-        toast.error(`部分子会话${updated.archived ? '归档' : '解归档'}失败（${failedChildIds.length} 个）`)
+        toast.error(`部分子代理${updated.archived ? '归档' : '解归档'}失败（${failedChildIds.length} 个）`)
       } else {
         toast.success(
           updated.archived ? '已归档' : '已取消归档',
           delegatedChildren.length > 0
-            ? { description: `已同步 ${delegatedChildren.length} 个子会话` }
+            ? { description: `已同步 ${delegatedChildren.length} 个子代理` }
             : undefined,
         )
       }
     } catch (error) {
       console.error('[侧边栏] 切换 Agent 会话归档失败:', error)
-      // 父会话操作本身失败。已成功归档的子会话仍需关闭标签并全量刷新。
+      // 父会话操作本身失败。已成功归档的子代理仍需关闭标签并全量刷新。
       if (cascaded) {
         if (changedChildIds.length > 0) {
           closeArchivedAgentTabs(changedChildIds)
@@ -2167,25 +2125,56 @@ export function LeftSidebar({ width, noTransition }: LeftSidebarProps): React.Re
   const handleRequestMove = React.useCallback((id: string): void => {
     setMoveTargetId(id)
     // 查找被迁移会话所属的工作区——排除分区应基于此而非当前 UI 工作区
-    const session = agentSessions.find((s) => s.id === id)
+    const session = store.get(activitySessionMetaAtomFamily(id))
     setMoveSourceWorkspaceId(session?.workspaceId)
-  }, [agentSessions])
+  }, [store])
+
+  React.useEffect(() => {
+    const handleActivityAction = (event: Event): void => {
+      const action = parseActivitySessionAction((event as CustomEvent<unknown>).detail)
+      if (!action || !store.get(activitySessionMetaAtomFamily(action.sessionId))) return
+      if (action.action === 'rename' && action.title) void handleAgentRename(action.sessionId, action.title)
+      else if (action.action === 'pin') void handleTogglePinAgent(action.sessionId, false)
+      else if (action.action === 'star') void handleToggleStarAgent(action.sessionId)
+      else if (action.action === 'archive') void handleToggleArchiveAgent(action.sessionId)
+      else if (action.action === 'move') handleRequestMove(action.sessionId)
+      else if (action.action === 'delete') handleRequestDelete(action.sessionId)
+    }
+    window.addEventListener(ACTIVITY_SESSION_ACTION_EVENT, handleActivityAction)
+    return () => window.removeEventListener(ACTIVITY_SESSION_ACTION_EVENT, handleActivityAction)
+  }, [handleAgentRename, handleRequestDelete, handleRequestMove, handleToggleArchiveAgent, handleTogglePinAgent, handleToggleStarAgent, store])
 
   /** 迁移会话到另一个项目后的回调 */
   const handleSessionMoved = async (updatedSession: AgentSessionMeta, targetWorkspaceName: string): Promise<void> => {
-    const movedSessionIds = collectDelegatedSessionTreeIds(store.get(agentSessionsAtom), updatedSession.id)
+    const original = store.get(activitySessionMetaAtomFamily(updatedSession.id))
+    const snapshots = store.get(activityDelegationSnapshotsAtom)
+    const movedSessionIds = collectDelegatedSessionTreeIds([
+      ...store.get(agentSessionsAtom),
+      ...[...snapshots.values()].flat(),
+    ], updatedSession.id)
+    const refreshParentIds = new Set([updatedSession.id])
+    // 只补读已缓存的迁移树快照，避免遗漏 snapshot-only 的深层后代。
+    for (const parentId of snapshots.keys()) {
+      if (movedSessionIds.has(parentId)) refreshParentIds.add(parentId)
+    }
+    if (original?.parentSessionId) refreshParentIds.add(original.parentSessionId)
+    store.set(updateActivitySessionMetaAtom, updatedSession)
+    await Promise.all([...refreshParentIds].map((parentId) => (
+      store.set(refreshActivityDelegationsAtomFamily(parentId))
+    )))
     try {
       await refreshAgentSidebarSessions(viewMode === 'archived')
     } catch (error) {
       console.error('[侧边栏] 迁移后刷新 Agent 会话列表失败:', error)
-      setAgentSessions((prev) => replaceAgentSessionInFreshnessOrder(prev, updatedSession))
+      store.set(updateActivitySessionMetaAtom, updatedSession)
     }
-    const hasMovedOpenTab = tabs.some((tab) => (
+    const currentTabs = store.get(tabsAtom)
+    const hasMovedOpenTab = currentTabs.some((tab) => (
       (tab.type === 'agent' || tab.type === 'preview')
       && movedSessionIds.has(tab.sessionId)
     ))
     if (hasMovedOpenTab) {
-      let tabResult = { tabs, activeTabId }
+      let tabResult = { tabs: currentTabs, activeTabId: store.get(activeTabIdAtom) }
       for (const sessionId of movedSessionIds) {
         tabResult = closeTab(tabResult.tabs, tabResult.activeTabId, sessionId)
         cleanupMapAtoms(sessionId)
@@ -2202,7 +2191,7 @@ export function LeftSidebar({ width, noTransition }: LeftSidebarProps): React.Re
     }
     setMoveTargetId(null)
     toast.success('会话已迁移', {
-      description: `已迁移到「${targetWorkspaceName}」，子会话会一起移动`,
+      description: `已迁移到「${targetWorkspaceName}」，子代理会一起移动`,
     })
   }
 
@@ -2222,7 +2211,7 @@ export function LeftSidebar({ width, noTransition }: LeftSidebarProps): React.Re
           && !draftSessionIds.has(session.id)
           // 自动任务会话不进入项目列表，统一归到「自动任务」视图
           && !isHiddenAutomationSession(session)
-          // 已被置顶母会话收纳的子会话留在置顶区的母会话下面，避免重复显示为项目根会话
+          // 已被置顶母会话收纳的子代理留在置顶区的母会话下面，避免重复显示为项目根会话
           && !hasPinnedVisibleParent(session, agentSessions)
         )
       )
@@ -2272,76 +2261,16 @@ export function LeftSidebar({ width, noTransition }: LeftSidebarProps): React.Re
     }))
   }, [agentSessions, draftSessionIds, viewMode, workspaces])
 
-  const handleRailModeSwitch = React.useCallback((targetMode: AppMode) => {
+  const handleOpenAgent = React.useCallback(() => {
     setViewMode('active')
-    if (targetMode === mode) return
-
-    const isChatMode = targetMode === 'chat'
-    const sessions = isChatMode ? conversations : agentSessions
-    const lastId = isChatMode ? currentConversationId : currentAgentSessionId
-
-    if (lastId) {
-      const match = sessions.find((s) => s.id === lastId)
-      if (match) {
-        openSession(targetMode, match.id, match.title)
-        return
-      }
-    }
-
-    const tab = tabs.find((t) => t.type === targetMode)
-    if (tab) {
-      openSession(targetMode, tab.sessionId, tab.title)
-      return
-    }
-
-    const recent = isChatMode
-      ? conversations.find((conversation) => !conversation.archived && !draftSessionIds.has(conversation.id))
-      : agentSessions.find((session) => !session.archived && !session.isDraft && !draftSessionIds.has(session.id))
-    if (recent) {
-      openSession(targetMode, recent.id, recent.title)
-      return
-    }
-
-    setMode(targetMode)
-  }, [
-    mode,
-    conversations,
-    agentSessions,
-    currentConversationId,
-    currentAgentSessionId,
-    tabs,
-    draftSessionIds,
-    openSession,
-    setMode,
-    setViewMode,
-  ])
+    const previous = agentSessions.find((session) => session.id === currentAgentSessionId)
+    const tab = tabs.find((candidate) => candidate.type === 'agent')
+    const recent = agentSessions.find((session) => !session.archived && !session.isDraft && !draftSessionIds.has(session.id))
+    const target = previous ?? (tab ? { id: tab.sessionId, title: tab.title } : recent)
+    if (target) openSession('agent', target.id, target.title)
+  }, [agentSessions, currentAgentSessionId, tabs, draftSessionIds, openSession, setViewMode])
 
   const railRecentItems = React.useMemo<RailRecentItem[]>(() => {
-    if (mode === 'chat') {
-      return conversations
-        .filter((c) => !c.archived && !draftSessionIds.has(c.id))
-        .sort((a, b) => {
-          const activeDelta = Number(b.id === activeSessionId) - Number(a.id === activeSessionId)
-          if (activeDelta !== 0) return activeDelta
-          const streamingDelta = Number(streamingIds.has(b.id)) - Number(streamingIds.has(a.id))
-          if (streamingDelta !== 0) return streamingDelta
-          const pinnedDelta = Number(!!b.pinned) - Number(!!a.pinned)
-          if (pinnedDelta !== 0) return pinnedDelta
-          return b.updatedAt - a.updatedAt
-        })
-        .slice(0, 5)
-        .map((conversation) => ({
-          id: conversation.id,
-          title: conversation.title,
-          type: 'chat' as const,
-          initial: getRailInitial(conversation.title),
-          active: conversation.id === activeSessionId,
-          status: streamingIds.has(conversation.id) ? 'running' as const : 'idle' as const,
-          pinned: !!conversation.pinned,
-          workspaceName: undefined,
-        }))
-    }
-
     const eligibleSessions = agentSessions.filter((session) => (
       !session.archived
       && !session.isDraft
@@ -2366,7 +2295,7 @@ export function LeftSidebar({ width, noTransition }: LeftSidebarProps): React.Re
       type: 'agent' as const,
       initial: getRailInitial(tree.session.title),
       active: tree.session.id === activeSessionId,
-      // 色条与展开态行共用会话树聚合状态：父会话空闲时也跟随子会话的运行/阻塞/完成态。
+      // 色条与展开态行共用会话树聚合状态：父会话空闲时也跟随子代理的运行/阻塞/完成态。
       status: getCollapsedAgentRailTreeStatus(tree, agentIndicatorMap, unviewedCompletedSessionIds),
       pinned: !!tree.session.pinned,
       workspaceName: tree.session.workspaceId ? workspaceNameMap.get(tree.session.workspaceId) : undefined,
@@ -2377,8 +2306,6 @@ export function LeftSidebar({ width, noTransition }: LeftSidebarProps): React.Re
       childSessions: tree.childSessions,
     }))
   }, [
-    mode,
-    conversations,
     agentSessions,
     draftSessionIds,
     currentWorkspaceId,
@@ -2406,15 +2333,17 @@ export function LeftSidebar({ width, noTransition }: LeftSidebarProps): React.Re
           const target = e.target as HTMLElement
           if (target.closest('button[role="menuitem"], button[data-radix-dialog-action], button')) return
           e.preventDefault()
-          // 有子会话时默认不级联，避免 Enter 误删子会话
+          // 有子代理时默认不级联，避免 Enter 误删子代理
           void handleConfirmDelete(false)
         }}
       >
         <AlertDialogHeader>
           <AlertDialogTitle>确认删除{mode === 'agent' ? '会话' : '对话'}</AlertDialogTitle>
           <AlertDialogDescription>
-            {mode === 'agent' && pendingDeleteChildCount > 0
-              ? `此会话下还有 ${pendingDeleteChildCount} 个子会话。删除后将无法恢复，请选择是否一并删除子会话。`
+            {mode === 'agent'
+              ? `即将删除「${pendingDeleteSession?.title || '未命名会话'}」。${pendingDeleteChildCount > 0
+                ? `此会话下还有 ${pendingDeleteChildCount} 个子代理。删除后将无法恢复，请选择是否一并删除子代理。`
+                : '删除后将无法恢复，确定要删除这个会话吗？'}`
               : '删除后将无法恢复，确定要删除这个对话吗？'}
           </AlertDialogDescription>
         </AlertDialogHeader>
@@ -2432,7 +2361,7 @@ export function LeftSidebar({ width, noTransition }: LeftSidebarProps): React.Re
                 onClick={() => { void handleConfirmDelete(true) }}
                 className="bg-destructive text-destructive-foreground hover:bg-destructive/90"
               >
-                连子会话一起删
+                连子代理一起删
               </AlertDialogAction>
             </>
           ) : (
@@ -2568,23 +2497,8 @@ export function LeftSidebar({ width, noTransition }: LeftSidebarProps): React.Re
       id: 'chat-history-heading',
       estimateSize: 34,
       content: (
-        <div className="group/chat-section relative flex items-center px-2 pt-2 pb-1">
-          <span className="ml-[4px] px-1.5 text-[13px] font-medium leading-[18px] text-foreground/40 select-none">对话</span>
-          <Tooltip>
-            <TooltipTrigger asChild>
-              <button
-                type="button"
-                aria-label="新建对话"
-                onClick={() => { void createChat() }}
-                className="absolute right-2 top-1/2 flex size-5 -translate-y-1/2 items-center justify-center rounded-md text-foreground/30 transition-colors hover:bg-foreground/[0.055] hover:text-foreground/65 titlebar-no-drag"
-              >
-                <Plus size={13} />
-              </button>
-            </TooltipTrigger>
-            <TooltipContent side="top">
-              {`新建对话${newChatShortcutLabel ? ` (${newChatShortcutLabel})` : ''}`}
-            </TooltipContent>
-          </Tooltip>
+        <div className="flex items-center px-2 pt-2 pb-1">
+          <span className="ml-[4px] px-1.5 text-[13px] font-medium leading-[18px] text-foreground/40 select-none">历史对话</span>
         </div>
       ),
     })
@@ -2619,7 +2533,7 @@ export function LeftSidebar({ width, noTransition }: LeftSidebarProps): React.Re
       }
     }
     return rows
-  }, [activeSessionId, conversationGroups, createChat, handleRename, handleRequestDelete, handleSelectConversation, handleToggleArchive, handleTogglePin, newChatShortcutLabel, pinnedConversations, relativeTimeNow, streamingIds])
+  }, [activeSessionId, conversationGroups, handleRename, handleRequestDelete, handleSelectConversation, handleToggleArchive, handleTogglePin, pinnedConversations, relativeTimeNow, streamingIds])
 
   const chatArchivedVirtualRows = React.useMemo<VirtualSidebarRow[]>(() => {
     const rows: VirtualSidebarRow[] = []
@@ -2712,9 +2626,7 @@ export function LeftSidebar({ width, noTransition }: LeftSidebarProps): React.Re
         const childCount = item.childSessions.length
         const rowStatus = getSessionTreeStatus(item, agentIndicatorMap)
         const treeActive = treeContainsSessionId(item, activeSessionId)
-        const activeChildVisible = item.childSessions.some((child) => child.id === activeSessionId)
-        const expandedChildren = expandedDelegationParentIds.has(item.session.id)
-          || (activeChildVisible && !collapsedDelegationParentIds.has(item.session.id))
+
         rows.push({
           id: `agent-archived-${item.session.id}`,
           estimateSize: 34,
@@ -2730,8 +2642,7 @@ export function LeftSidebar({ width, noTransition }: LeftSidebarProps): React.Re
                   ? {
                     total: childCount,
                     settled: countSettledDelegatedChildren(item.childSessions, agentIndicatorMap),
-                    expanded: expandedChildren,
-                    onToggle: () => handleToggleDelegationParent(item.session.id, expandedChildren),
+
                   }
                   : undefined}
                 leftAccent={getSessionLeftAccent(rowStatus)}
@@ -2748,40 +2659,11 @@ export function LeftSidebar({ width, noTransition }: LeftSidebarProps): React.Re
             </div>
           ),
         })
-        if (expandedChildren) {
-          for (const [childIndex, childSession] of item.childSessions.entries()) {
-            rows.push({
-              id: `agent-archived-child-${childSession.id}`,
-              estimateSize: childIndex === 0 ? 36 : 34,
-              content: (
-                <div className={cn(
-                  'ml-6 border-l border-foreground/10 pl-2 pr-3',
-                  childIndex === 0 && 'pt-0.5',
-                )}>
-                  <DelegatedChildSessionItem
-                    session={childSession}
-                    activeSessionId={activeSessionId}
-                    activeDelegationSessionId={activeDelegationSessionId}
-                    agentIndicatorMap={agentIndicatorMap}
-                    relativeTimeNow={relativeTimeNow}
-                    workspaceName={childSession.workspaceId ? workspaceNameMap.get(childSession.workspaceId) : undefined}
-                    onSelect={handleSelectAgentSession}
-                    onRequestDelete={handleRequestDelete}
-                    onRequestMove={handleRequestMove}
-                    onRename={handleAgentRename}
-                    onTogglePin={handleTogglePinAgent}
-                    onToggleStar={handleToggleStarAgent}
-                    onToggleArchive={handleToggleArchiveAgent}
-                  />
-                </div>
-              ),
-            })
-          }
-        }
+
       }
     }
     return rows
-  }, [activeDelegationSessionId, activeSessionId, agentIndicatorMap, archivedAgentSessionProjectGroups, collapsedDelegationParentIds, currentWorkspaceId, expandedArchivedProjectIds, expandedDelegationParentIds, handleAgentRename, handleRequestDelete, handleRequestMove, handleSelectAgentSession, handleToggleArchiveAgent, handleToggleArchivedProject, handleToggleDelegationParent, handleTogglePinAgent, handleToggleStarAgent, relativeTimeNow, sessionHoverPreviewEnabled, workspaceNameMap])
+  }, [activeDelegationSessionId, activeSessionId, agentIndicatorMap, archivedAgentSessionProjectGroups, currentWorkspaceId, expandedArchivedProjectIds, handleAgentRename, handleRequestDelete, handleRequestMove, handleSelectAgentSession, handleToggleArchiveAgent, handleToggleArchivedProject, handleTogglePinAgent, handleToggleStarAgent, relativeTimeNow, sessionHoverPreviewEnabled, workspaceNameMap])
 
   const agentActiveVirtualRows = React.useMemo<VirtualSidebarRow[]>(() => {
     if (viewMode !== 'active') return []
@@ -2797,9 +2679,7 @@ export function LeftSidebar({ width, noTransition }: LeftSidebarProps): React.Re
       const childCount = item.childSessions.length
       const rowStatus = getSessionTreeStatus(item, agentIndicatorMap)
       const treeActive = treeContainsSessionId(item, activeSessionId)
-      const activeChildVisible = item.childSessions.some((child) => child.id === activeSessionId)
-      const expandedChildren = expandedDelegationParentIds.has(item.session.id)
-        || (activeChildVisible && !collapsedDelegationParentIds.has(item.session.id))
+
 
       rows.push({
         id: `agent-${item.session.id}`,
@@ -2822,8 +2702,7 @@ export function LeftSidebar({ width, noTransition }: LeftSidebarProps): React.Re
                 ? {
                   total: childCount,
                   settled: countSettledDelegatedChildren(item.childSessions, agentIndicatorMap),
-                  expanded: expandedChildren,
-                  onToggle: () => handleToggleDelegationParent(item.session.id, expandedChildren),
+
                 }
                 : undefined}
               leftAccent={getSessionLeftAccent(rowStatus)}
@@ -2841,42 +2720,7 @@ export function LeftSidebar({ width, noTransition }: LeftSidebarProps): React.Re
         ),
       })
 
-      if (childCount > 0 && expandedChildren) {
-        for (const [childIndex, childSession] of item.childSessions.entries()) {
-          rows.push({
-            id: `agent-child-${childSession.id}`,
-            estimateSize: childIndex === 0 ? 36 : 34,
-            content: (
-              <div
-                className={cn(
-                  'ml-7 border-l border-foreground/10 pl-2',
-                  childIndex === 0 && 'pt-0.5',
-                )}
-                onDragOver={projectWorkspaceId ? (event) => handleProjectDragOver(event, projectWorkspaceId) : undefined}
-                onDragLeave={projectWorkspaceId ? handleProjectDragLeave : undefined}
-                onDrop={projectWorkspaceId ? (event) => handleProjectDrop(event, projectWorkspaceId) : undefined}
-              >
-                <DelegatedChildSessionItem
-                  session={childSession}
-                  activeSessionId={activeSessionId}
-                  activeDelegationSessionId={activeDelegationSessionId}
-                  agentIndicatorMap={agentIndicatorMap}
-                  relativeTimeNow={relativeTimeNow}
-                  suppressAutomationIcon={isAutomationGroup}
-                  workspaceName={isAutomationGroup && childSession.workspaceId ? workspaceNameMapForRow?.get(childSession.workspaceId) : undefined}
-                  onSelect={handleSelectAgentSession}
-                  onRequestDelete={handleRequestDelete}
-                  onRequestMove={handleRequestMove}
-                  onRename={handleAgentRename}
-                  onTogglePin={handleTogglePinAgent}
-                  onToggleStar={handleToggleStarAgent}
-                  onToggleArchive={handleToggleArchiveAgent}
-                />
-              </div>
-            ),
-          })
-        }
-      }
+
     }
 
     if (pinnedAgentSessionTrees.length > 0) {
@@ -3003,15 +2847,15 @@ export function LeftSidebar({ width, noTransition }: LeftSidebarProps): React.Re
               activeSessionId={activeSessionId}
               activeDelegationSessionId={activeDelegationSessionId}
               agentIndicatorMap={agentIndicatorMap}
-              expandedDelegationParentIds={expandedDelegationParentIds}
-              collapsedDelegationParentIds={collapsedDelegationParentIds}
+
+
               relativeTimeNow={relativeTimeNow}
               dragging={dragProjectId === group.workspace.id}
               dropPosition={projectDropIndicator?.id === group.workspace.id ? projectDropIndicator.position : null}
               onShowMore={handleShowMoreSessions}
               onCollapseExtra={handleCollapseExtraSessions}
               onSelectProject={isAuto ? handleToggleGroupCollapse : handleSelectProject}
-              onNewSession={isAuto ? noopAsync : createAgentSessionInWorkspace}
+              onNewSession={isAuto ? noopAsync : startNewAgentTask}
               onDragStart={handleProjectDragStart}
               onDragOver={handleProjectDragOver}
               onDragLeave={handleProjectDragLeave}
@@ -3030,7 +2874,7 @@ export function LeftSidebar({ width, noTransition }: LeftSidebarProps): React.Re
               onTogglePin={handleTogglePinAgent}
               onToggleStar={handleToggleStarAgent}
               onToggleArchive={handleToggleArchiveAgent}
-              onToggleDelegationParent={handleToggleDelegationParent}
+
               hideSessions
             />
           </div>
@@ -3095,13 +2939,12 @@ export function LeftSidebar({ width, noTransition }: LeftSidebarProps): React.Re
     activeDelegationSessionId,
     activeSessionId,
     agentIndicatorMap,
-    collapsedDelegationParentIds,
+
     collapsedWorkspaceIds,
     creatingProject,
-    createAgentSessionInWorkspace,
     displayProjectGroups,
     dragProjectId,
-    expandedDelegationParentIds,
+
     expandedExtraCountMap,
     handleAgentRename,
     handleCollapseExtraSessions,
@@ -3121,7 +2964,7 @@ export function LeftSidebar({ width, noTransition }: LeftSidebarProps): React.Re
     handleShowMoreSessions,
     handleStartCreateProject,
     handleToggleArchiveAgent,
-    handleToggleDelegationParent,
+
     handleToggleGroupCollapse,
     handleTogglePinAgent,
     handleToggleStarAgent,
@@ -3248,12 +3091,12 @@ export function LeftSidebar({ width, noTransition }: LeftSidebarProps): React.Re
 
           <div className="my-1 h-px w-6 bg-border/70" />
 
-          {/* 模式切换保持直接可达，项目选择仍由 Agent 图标的 hover popover 提供。 */}
+          {/* 主区只保留 Agent；悬停图标仍可选择项目。 */}
           <CollapsedWorkspacePopover>
             <button
               type="button"
-              aria-label="切换到 Agent 模式（悬停查看项目）"
-              onClick={() => handleRailModeSwitch("agent")}
+              aria-label="打开 Agent（悬停查看项目）"
+              onClick={handleOpenAgent}
               className="group relative flex size-10 items-center justify-center p-1 titlebar-no-drag"
             >
               <span
@@ -3269,43 +3112,14 @@ export function LeftSidebar({ width, noTransition }: LeftSidebarProps): React.Re
             </button>
           </CollapsedWorkspacePopover>
 
-          <Tooltip>
-            <TooltipTrigger asChild>
-              <button
-                type="button"
-                aria-label="切换到 Chat 模式"
-                onClick={() => handleRailModeSwitch("chat")}
-                className="group relative flex size-10 items-center justify-center p-1 titlebar-no-drag"
-              >
-                <span
-                  className={cn(
-                    "flex size-8 items-center justify-center rounded-[10px] transition-[background-color,color,box-shadow] duration-150",
-                    mode === "chat"
-                      ? "bg-primary/10 text-foreground shadow-[0_1px_2px_0_rgba(0,0,0,0.05)]"
-                      : "text-foreground/45 group-hover:bg-foreground/[0.06] group-hover:text-foreground/75",
-                  )}
-                >
-                  <MessageSquare size={15} />
-                </span>
-              </button>
-            </TooltipTrigger>
-            <TooltipContent side="right">Chat 模式</TooltipContent>
-          </Tooltip>
-
           <div className="my-1 h-px w-6 bg-border/70" />
 
           <Tooltip>
             <TooltipTrigger asChild>
               <button
                 type="button"
-                aria-label={
-                  mode === "agent" ? "新建 Agent 会话" : "新建 Chat 对话"
-                }
-                onClick={() => {
-                  void (mode === "agent"
-                    ? createAgentSessionInWorkspace()
-                    : createChat());
-                }}
+                aria-label="新建任务"
+                onClick={() => { void startNewAgentTask() }}
                 className="group flex size-10 items-center justify-center p-1 titlebar-no-drag"
               >
                 <span className="flex size-8 items-center justify-center rounded-[10px] text-foreground/65 transition-[background-color,color] duration-150 group-hover:bg-foreground/[0.07] group-hover:text-foreground">
@@ -3315,7 +3129,7 @@ export function LeftSidebar({ width, noTransition }: LeftSidebarProps): React.Re
             </TooltipTrigger>
             <TooltipContent side="right">
               <span className="flex items-center gap-2">
-                <span>{mode === "agent" ? "新会话" : "新对话"}</span>
+                <span>新建任务</span>
                 <ShortcutKeycaps
                   shortcutId="new-session"
                   keycapClassName="h-5 min-w-5 px-1 text-[11px]"
@@ -3366,7 +3180,7 @@ export function LeftSidebar({ width, noTransition }: LeftSidebarProps): React.Re
         {/* 会话列表不再和 Todo、日程、Skills 等次级入口抢占垂直空间。 */}
         {/* Rail 的面板开合与顺序冻结都在组件内部，hover 不会重渲染整个侧栏。 */}
         <CollapsedSessionRail
-          items={railRecentItems}
+          items={railRecentItems.map((item) => item.type === 'agent' ? { ...item, childSessions: [] } : item)}
           activeSessionId={activeSessionId}
           activeDelegationSessionId={activeDelegationSessionId}
           agentIndicatorMap={agentIndicatorMap}
@@ -3440,60 +3254,33 @@ export function LeftSidebar({ width, noTransition }: LeftSidebarProps): React.Re
       {/* macOS 需要避开左上角红绿灯；边栏覆盖全局标题栏拖拽层，因此留白自身也要可拖拽。 */}
       <div className={cn('w-full flex-shrink-0 titlebar-drag-region', isMac ? 'h-[30px]' : 'h-1')} />
 
-      {/* 模式切换器 + 折叠按钮 */}
-      <div className={cn('titlebar-drag-region flex items-start gap-1.5 px-3', isMac && 'pt-[5px]')}>
-        <div className="flex-1 min-w-0">
-          <ModeSwitcher />
-        </div>
+      {/* 顶部操作共用一行；窄侧栏的快捷键放在 tooltip，避免挤压任务名称。 */}
+      <div className="titlebar-drag-region flex shrink-0 items-center gap-1 px-3 pt-2">
         <Tooltip>
           <TooltipTrigger asChild>
             <button
               type="button"
-              onClick={() => setSidebarCollapsed(true)}
-              className={cn(
-                'sidebar-collapse-button mt-2 size-10 flex-shrink-0 flex items-center justify-center rounded-[10px] text-foreground/40 sidebar-control-surface hover:text-foreground/60 titlebar-no-drag transition-[background-color,color] duration-150'
-              )}
-            >
-              <PanelLeft size={14} />
-            </button>
-          </TooltipTrigger>
-          <TooltipContent side="right">
-            <span className="flex items-center gap-2">
-              <span>收起侧边栏</span>
-              <ShortcutKeycaps
-                shortcutId="toggle-sidebar"
-                keycapClassName="h-5 min-w-5 px-1 text-[11px]"
-                separatorClassName="text-[10px]"
-              />
-            </span>
-          </TooltipContent>
-        </Tooltip>
-      </div>
-
-      {/* 新建任务/对话与搜索：默认无底色，降低左侧栏高频操作的视觉权重。 */}
-      <div className="flex items-center gap-1 px-3 pt-2">
-        <Tooltip>
-          <TooltipTrigger asChild>
-            <button
-              type="button"
-              aria-label={mode === 'agent' ? '新建任务' : '新建对话'}
-              onClick={() => { void (mode === 'agent' ? createAgentSessionInWorkspace() : createChat()) }}
-              className="group flex h-9 min-w-0 flex-1 items-center gap-3 rounded-lg px-3 text-[13px] text-[hsl(var(--sidebar-primary-foreground))] transition-[background-color,color,transform] hover:bg-foreground/[0.055] hover:text-[hsl(var(--sidebar-primary-foreground))] active:scale-[0.96] titlebar-no-drag"
+              aria-label="新建任务"
+              onClick={() => { void startNewAgentTask() }}
+              className="group flex h-9 min-w-0 flex-1 items-center gap-2 rounded-lg px-2 text-[13px] text-[hsl(var(--sidebar-primary-foreground))] transition-[background-color,color,transform] hover:bg-foreground/[0.055] hover:text-[hsl(var(--sidebar-primary-foreground))] active:scale-[0.96] titlebar-no-drag"
             >
               <CirclePlus size={16} className="shrink-0" />
-              <span>{mode === 'agent' ? '新建任务' : '新建对话'}</span>
-              <span className="ml-auto flex shrink-0 items-center opacity-70 group-hover:opacity-100">
-                <ShortcutKeycaps
-                  shortcutId="new-session"
-                  keycapClassName="h-5 min-w-5 px-1 text-[11px]"
-                  separatorClassName="text-[10px]"
-                />
-              </span>
+              <span className="shrink-0 whitespace-nowrap">新建任务</span>
+              {(width ?? 300) >= 280 && (
+                <span className="ml-auto flex shrink-0 items-center opacity-70 group-hover:opacity-100">
+                  <ShortcutKeycaps
+                    shortcutId="new-session"
+                    className="flex-nowrap"
+                    keycapClassName="h-5 min-w-5 px-1 text-[11px]"
+                    separatorClassName="text-[10px]"
+                  />
+                </span>
+              )}
             </button>
           </TooltipTrigger>
           <TooltipContent side="bottom">
             <span className="flex items-center gap-2">
-              <span>{mode === 'agent' ? '新建任务' : '新建对话'}</span>
+              <span>新建任务</span>
               <ShortcutKeycaps shortcutId="new-session" keycapClassName="h-5 min-w-5 px-1 text-[11px]" separatorClassName="text-[10px]" />
             </span>
           </TooltipContent>
@@ -3517,6 +3304,24 @@ export function LeftSidebar({ width, noTransition }: LeftSidebarProps): React.Re
                 keycapClassName="h-5 min-w-5 px-1 text-[11px]"
                 separatorClassName="text-[10px]"
               />
+            </span>
+          </TooltipContent>
+        </Tooltip>
+        <Tooltip>
+          <TooltipTrigger asChild>
+            <button
+              type="button"
+              aria-label="收起侧边栏"
+              onClick={() => setSidebarCollapsed(true)}
+              className="sidebar-collapse-button inline-flex size-9 shrink-0 items-center justify-center rounded-lg text-foreground/40 hover:bg-foreground/[0.055] hover:text-foreground/60 titlebar-no-drag transition-[background-color,color] duration-150"
+            >
+              <PanelLeft size={14} />
+            </button>
+          </TooltipTrigger>
+          <TooltipContent side="bottom">
+            <span className="flex items-center gap-2">
+              <span>收起侧边栏</span>
+              <ShortcutKeycaps shortcutId="toggle-sidebar" keycapClassName="h-5 min-w-5 px-1 text-[11px]" separatorClassName="text-[10px]" />
             </span>
           </TooltipContent>
         </Tooltip>
@@ -3544,7 +3349,7 @@ export function LeftSidebar({ width, noTransition }: LeftSidebarProps): React.Re
           <WorkspaceComponentSidebarEntry
             label="Obsidian"
             icon={<ObsidianIcon size={16} />}
-            active={mode === 'chat' ? activeView === 'vault' : isWorkspaceComponentActive('vault')}
+            active={isWorkspaceComponentActive('vault')}
             onClick={handleOpenVault}
           />
         )}
@@ -3586,17 +3391,8 @@ export function LeftSidebar({ width, noTransition }: LeftSidebarProps): React.Re
         )}
       </div>
 
-      {/* 原生与虚拟列表共享顶部反馈，切换视图时不沿用上一列表的滚动状态。 */}
-      {mode === 'chat' && viewMode === 'active' ? (
-        <SidebarScrollBoundary key="chat-active-boundary">
-          <VirtualSidebarList
-            key="chat-active-list"
-            className="flex-1"
-            rows={chatActiveVirtualRows}
-            activeRowId={activeSessionId ? `chat-${activeSessionId}` : null}
-          />
-        </SidebarScrollBoundary>
-      ) : mode === 'agent' && viewMode === 'active' ? (
+      {/* Agent 会话列表；主区不再渲染独立 Chat 历史。 */}
+      {viewMode === 'active' ? (
         <SidebarScrollBoundary key="agent-active-boundary">
           <div className="min-h-0 flex-1 overflow-y-auto scrollbar-thin titlebar-no-drag px-2 pb-3">
             {agentActiveVirtualRows.map((row) => (
@@ -3606,68 +3402,41 @@ export function LeftSidebar({ width, noTransition }: LeftSidebarProps): React.Re
         </SidebarScrollBoundary>
       ) : (
         <>
-          {/* 归档视图标题栏 */}
           {viewMode === 'archived' && (
             <div className="px-6 pt-3 pb-1">
-              <div className="text-[12px] font-medium text-foreground/40">
-                已归档{mode === 'agent' ? '会话' : '对话'}
-              </div>
+              <div className="text-[12px] font-medium text-foreground/40">已归档会话</div>
             </div>
           )}
-
-          {/* 归档视图：单列表布局 */}
-          {mode === 'chat' ? (
-            <SidebarScrollBoundary key="chat-archived-boundary">
-              <VirtualSidebarList
-                key="chat-archived-list"
-                className="flex-1 px-3 pt-2 pb-3"
-                rows={chatArchivedVirtualRows}
-                activeRowId={activeSessionId ? `chat-archived-${activeSessionId}` : null}
-              />
-            </SidebarScrollBoundary>
-          ) : (
-            <SidebarScrollBoundary key="agent-archived-boundary">
-              <VirtualSidebarList
-                key="agent-archived-list"
-                className="flex-1 px-3 pt-2 pb-3"
-                rows={agentArchivedVirtualRows}
-                activeRowId={activeSessionId ? `agent-archived-${activeSessionId}` : null}
-              />
-            </SidebarScrollBoundary>
-          )}
+          <SidebarScrollBoundary key="agent-archived-boundary">
+            <VirtualSidebarList
+              key="agent-archived-list"
+              className="flex-1 px-3 pt-2 pb-3"
+              rows={agentArchivedVirtualRows}
+              activeRowId={activeSessionId ? `agent-archived-${activeSessionId}` : null}
+            />
+          </SidebarScrollBoundary>
         </>
       )}
 
       {/* 已归档入口 / 返回活跃对话 */}
       <div className="px-3 pb-1">
         {viewMode === 'active' ? (
-          <>
-            {mode === 'chat' && archivedConversationCount > 0 && (
-              <button
-                onClick={() => setViewMode('archived')}
-                className="w-full flex items-center gap-2 px-3 py-2 rounded-[10px] text-[12px] text-foreground/40 hover:bg-foreground/[0.04] hover:text-foreground/60 transition-colors titlebar-no-drag"
-              >
-                <Archive size={13} className="text-foreground/30" />
-                <span>已归档 ({archivedConversationCount})</span>
-              </button>
-            )}
-            {mode === 'agent' && archivedAgentSessionCount > 0 && (
-              <button
-                onClick={() => setViewMode('archived')}
-                className="w-full flex items-center gap-2 px-3 py-2 rounded-[10px] text-[12px] text-foreground/40 hover:bg-foreground/[0.04] hover:text-foreground/60 transition-colors titlebar-no-drag"
-              >
-                <Archive size={13} className="text-foreground/30" />
-                <span>已归档 ({archivedAgentSessionCount})</span>
-              </button>
-            )}
-          </>
+          archivedAgentSessionCount > 0 && (
+            <button
+              onClick={() => setViewMode('archived')}
+              className="w-full flex items-center gap-2 px-3 py-2 rounded-[10px] text-[12px] text-foreground/40 hover:bg-foreground/[0.04] hover:text-foreground/60 transition-colors titlebar-no-drag"
+            >
+              <Archive size={13} className="text-foreground/30" />
+              <span>已归档 ({archivedAgentSessionCount})</span>
+            </button>
+          )
         ) : (
           <button
             onClick={() => setViewMode('active')}
             className="w-full flex items-center gap-2 px-3 py-2 rounded-[10px] text-[12px] text-foreground/60 bg-foreground/[0.04] hover:bg-foreground/[0.07] hover:text-foreground/80 transition-colors titlebar-no-drag"
           >
             <ArrowLeft size={13} className="text-foreground/50" />
-            <span>返回活跃{mode === 'agent' ? '会话' : '对话'}</span>
+            <span>返回活跃会话</span>
           </button>
         )}
       </div>
@@ -4157,8 +3926,6 @@ interface AgentSessionItemProps {
   delegationSummary?: {
     total: number
     settled: number
-    expanded: boolean
-    onToggle: () => void
   }
   /** 行左侧状态色块；未传则不显示 */
   leftAccent?: SessionLeftAccent
@@ -4268,8 +4035,8 @@ const AgentSessionItem = React.memo(function AgentSessionItem({
   const hasChildren = childCount > 0
   const pinLabel = session.pinned ? '取消置顶' : '置顶会话'
   const cascadePinLabel = session.pinned
-    ? `取消置顶(含 ${childCount} 个子会话)`
-    : `置顶会话(含 ${childCount} 个子会话)`
+    ? `取消置顶(含 ${childCount} 个子代理)`
+    : `置顶会话(含 ${childCount} 个子代理)`
 
   const menuItems = (
     MenuItem: typeof ContextMenuItem | typeof DropdownMenuItem,
@@ -4471,15 +4238,15 @@ const AgentSessionItem = React.memo(function AgentSessionItem({
               {delegationSummary && (
                 <div
                   className="flex shrink-0 items-center justify-end gap-1 text-[11px] leading-4 text-foreground/55"
-                  aria-label={`子会话：${delegationSummary.settled}/${delegationSummary.total}`}
+                  aria-label={`子代理：${delegationSummary.settled}/${delegationSummary.total}`}
                 >
                   <span className="shrink-0 tabular-nums">
                     {delegationSummary.settled}/{delegationSummary.total}
                   </span>
-                  <SafeTooltip content={delegationSummary.expanded ? '收起子会话' : '展开子会话'} side="top">
+                  <SafeTooltip content="在活动面板查看子代理" side="top">
                     <button
                       type="button"
-                      aria-label={`${delegationSummary.expanded ? '收起' : '展开'}子会话`}
+                      aria-label="在活动面板查看子代理"
                       onMouseEnter={preview.closeNow}
                       onFocus={preview.closeNow}
                       onMouseDown={(event) => {
@@ -4489,7 +4256,13 @@ const AgentSessionItem = React.memo(function AgentSessionItem({
                       onClick={(event) => {
                         event.stopPropagation()
                         preview.closeNow()
-                        delegationSummary.onToggle()
+                        onSelect(session.id, session.title)
+                        store.set(agentDiffPanelTabAtom, (previous) => {
+                          const next = new Map(previous)
+                          next.set(session.id, 'activity')
+                          return next
+                        })
+                        store.set(agentSidePanelOpenAtomFamily(session.id), true)
                       }}
                       onDoubleClick={(event) => {
                         event.stopPropagation()
@@ -4499,10 +4272,7 @@ const AgentSessionItem = React.memo(function AgentSessionItem({
                     >
                       <ChevronRight
                         size={11}
-                        className={cn(
-                          'transition-transform duration-150',
-                          delegationSummary.expanded && 'rotate-90',
-                        )}
+                        className="transition-transform duration-150"
                       />
                     </button>
                   </SafeTooltip>
@@ -4540,65 +4310,6 @@ const AgentSessionItem = React.memo(function AgentSessionItem({
         />
       )}
     </ContextMenu>
-  )
-})
-
-interface DelegatedChildSessionItemProps {
-  session: AgentSessionMeta
-  activeSessionId: string | null
-  activeDelegationSessionId: string | null
-  agentIndicatorMap: Map<string, SessionIndicatorStatus>
-  relativeTimeNow: number
-  /** 定时任务合成项目内隐藏行级时钟。 */
-  suppressAutomationIcon?: boolean
-  workspaceName?: string
-  onSelect: (id: string, title: string) => void
-  onRequestDelete: (id: string) => void
-  onRequestMove: (id: string) => void
-  onRename: (id: string, newTitle: string) => Promise<void>
-  onTogglePin: (id: string, cascade: boolean) => Promise<void>
-  onToggleStar: (id: string) => Promise<void>
-  onToggleArchive: (id: string) => Promise<void>
-}
-
-const DelegatedChildSessionItem = React.memo(function DelegatedChildSessionItem({
-  session,
-  activeSessionId,
-  activeDelegationSessionId,
-  agentIndicatorMap,
-  relativeTimeNow,
-  suppressAutomationIcon,
-  workspaceName,
-  onSelect,
-  onRequestDelete,
-  onRequestMove,
-  onRename,
-  onTogglePin,
-  onToggleStar,
-  onToggleArchive,
-}: DelegatedChildSessionItemProps): React.ReactElement {
-  const sessionHoverPreviewEnabled = useAtomValue(sessionHoverPreviewEnabledAtom)
-  const status = getDelegatedChildStatus(session, agentIndicatorMap)
-  const highlighted = session.id === activeSessionId
-    || (session.parentSessionId === activeSessionId && session.id === activeDelegationSessionId)
-
-  return (
-    <AgentSessionItem
-      session={session}
-      active={highlighted}
-      indicatorStatus={status}
-      disableMiniMap={!sessionHoverPreviewEnabled}
-      relativeTimeNow={relativeTimeNow}
-      suppressAutomationIcon={suppressAutomationIcon}
-      workspaceName={workspaceName}
-      onSelect={onSelect}
-      onRequestDelete={onRequestDelete}
-      onRequestMove={onRequestMove}
-      onRename={onRename}
-      onTogglePin={onTogglePin}
-      onToggleStar={onToggleStar}
-      onToggleArchive={onToggleArchive}
-    />
   )
 })
 
@@ -4677,8 +4388,6 @@ interface AgentProjectGroupItemProps {
   activeSessionId: string | null
   activeDelegationSessionId: string | null
   agentIndicatorMap: Map<string, SessionIndicatorStatus>
-  expandedDelegationParentIds: Set<string>
-  collapsedDelegationParentIds: Set<string>
   relativeTimeNow: number
   dragging: boolean
   dropPosition: 'before' | 'after' | null
@@ -4704,7 +4413,6 @@ interface AgentProjectGroupItemProps {
   onTogglePin: (id: string, cascade: boolean) => Promise<void>
   onToggleStar: (id: string) => Promise<void>
   onToggleArchive: (id: string) => Promise<void>
-  onToggleDelegationParent: (id: string, expanded: boolean) => void
   /** 虚拟侧栏只复用项目头部，项目会话行由外层 VirtualSidebarList 单独挂载。 */
   hideSessions?: boolean
 }
@@ -4720,8 +4428,8 @@ const AgentProjectGroupItem = React.memo(function AgentProjectGroupItem({
   activeSessionId,
   activeDelegationSessionId,
   agentIndicatorMap,
-  expandedDelegationParentIds,
-  collapsedDelegationParentIds,
+
+
   relativeTimeNow,
   dragging,
   dropPosition,
@@ -4747,7 +4455,7 @@ const AgentProjectGroupItem = React.memo(function AgentProjectGroupItem({
   onTogglePin,
   onToggleStar,
   onToggleArchive,
-  onToggleDelegationParent,
+
   hideSessions = false,
 }: AgentProjectGroupItemProps): React.ReactElement {
   const isCurrent = group.workspace.id === currentWorkspaceId
@@ -4901,8 +4609,7 @@ const AgentProjectGroupItem = React.memo(function AgentProjectGroupItem({
           </TooltipTrigger>
           <TooltipContent side="top">
             <span className="flex items-center gap-2">
-              <span>新建会话</span>
-              <ShortcutKeycaps shortcutId="new-session" keycapClassName="h-5 min-w-5 px-1 text-[11px]" separatorClassName="text-[10px]" />
+              <span>新建任务</span>
             </span>
           </TooltipContent>
         </Tooltip>
@@ -4988,9 +4695,7 @@ const AgentProjectGroupItem = React.memo(function AgentProjectGroupItem({
                 const childCount = item.childSessions.length
                 const rowStatus = getSessionTreeStatus(item, agentIndicatorMap)
                 const treeActive = treeContainsSessionId(item, activeSessionId)
-                const activeChildVisible = item.childSessions.some((child) => child.id === activeSessionId)
-                const expandedChildren = expandedDelegationParentIds.has(item.session.id)
-                  || (activeChildVisible && !collapsedDelegationParentIds.has(item.session.id))
+
 
                 return (
                   <div key={item.session.id} className="flex flex-col gap-0.5">
@@ -5005,8 +4710,7 @@ const AgentProjectGroupItem = React.memo(function AgentProjectGroupItem({
                         ? {
                           total: childCount,
                           settled: countSettledDelegatedChildren(item.childSessions, agentIndicatorMap),
-                          expanded: expandedChildren,
-                          onToggle: () => onToggleDelegationParent(item.session.id, expandedChildren),
+
                         }
                         : undefined}
                       leftAccent={getSessionLeftAccent(rowStatus)}
@@ -5021,29 +4725,7 @@ const AgentProjectGroupItem = React.memo(function AgentProjectGroupItem({
                       onToggleArchive={onToggleArchive}
                     />
 
-                    {childCount > 0 && expandedChildren && (
-                      <div className="ml-3 border-l border-foreground/10 pl-2 flex flex-col gap-0.5">
-                        {item.childSessions.map((childSession) => (
-                          <DelegatedChildSessionItem
-                            key={childSession.id}
-                            session={childSession}
-                            activeSessionId={activeSessionId}
-                            activeDelegationSessionId={activeDelegationSessionId}
-                            agentIndicatorMap={agentIndicatorMap}
-                            relativeTimeNow={relativeTimeNow}
-                            suppressAutomationIcon={isAutomationGroup}
-                            workspaceName={isAutomationGroup && childSession.workspaceId ? workspaceNameMap?.get(childSession.workspaceId) : undefined}
-                            onSelect={onSelectSession}
-                            onRequestDelete={onRequestDelete}
-                            onRequestMove={onRequestMove}
-                            onRename={onRename}
-                            onTogglePin={onTogglePin}
-                            onToggleStar={onToggleStar}
-                            onToggleArchive={onToggleArchive}
-                          />
-                        ))}
-                      </div>
-                    )}
+
                   </div>
                 )
               })}

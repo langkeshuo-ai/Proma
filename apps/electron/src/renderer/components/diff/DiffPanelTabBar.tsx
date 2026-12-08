@@ -523,7 +523,7 @@ export function DiffPanelTabBar({
                 <DropdownMenuSeparator />
                 <DropdownMenuItem onSelect={onOpenChat}>
                   <MessageCircle className="size-3.5" />
-                  打开问答
+                  打开侧边聊天
                 </DropdownMenuItem>
               </>
             )}

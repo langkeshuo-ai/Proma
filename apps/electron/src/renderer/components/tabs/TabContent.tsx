@@ -1,17 +1,19 @@
 /**
  * TabContent — 标签内容渲染器
  *
- * 根据标签类型渲染参数化的 ChatView 或 AgentView。
+ * 根据标签类型渲染 Agent 或预览；旧 Chat 标签回退到 Agent。
  * 直接传递 sessionId/conversationId prop，无需桥接全局 atoms。
  */
 
 import * as React from 'react'
 import { useAtomValue } from 'jotai'
 import { tabsAtom } from '@/atoms/tab-atoms'
-import { ChatView } from '@/components/chat'
+import { currentAgentSessionIdAtom } from '@/atoms/agent-atoms'
 import { AgentView } from '@/components/agent'
 import { PreviewTabContent } from '@/components/diff/PreviewTabContent'
+import { WelcomeView } from '@/components/welcome/WelcomeView'
 import { TabErrorBoundary } from './TabErrorBoundary'
+import { getAgentFallbackTab } from '@/lib/main-area-navigation'
 
 export interface TabContentProps {
   tabId: string
@@ -19,7 +21,9 @@ export interface TabContentProps {
 
 export function TabContent({ tabId }: TabContentProps): React.ReactElement {
   const tabs = useAtomValue(tabsAtom)
+  const preferredSessionId = useAtomValue(currentAgentSessionIdAtom)
   const tab = tabs.find((t) => t.id === tabId)
+  const renderTab = tab?.type === 'chat' ? getAgentFallbackTab(tabs, preferredSessionId) : tab
 
   // [FLASH-DEBUG] 监控 tab 查找失败（说明 tabId 指向了不存在的标签）
   React.useEffect(() => {
@@ -36,25 +40,19 @@ export function TabContent({ tabId }: TabContentProps): React.ReactElement {
     )
   }
 
-  if (tab.type === 'chat') {
-    return (
-      <TabErrorBoundary key={tab.sessionId} sessionId={tab.sessionId}>
-        <ChatView conversationId={tab.sessionId} />
-      </TabErrorBoundary>
-    )
-  }
+  if (!renderTab) return <WelcomeView />
 
-  if (tab.type === 'preview') {
+  if (renderTab.type === 'preview') {
     return (
-      <TabErrorBoundary key={tab.id} sessionId={tab.sessionId}>
-        <PreviewTabContent sessionId={tab.sessionId} />
+      <TabErrorBoundary key={renderTab.id} sessionId={renderTab.sessionId}>
+        <PreviewTabContent sessionId={renderTab.sessionId} />
       </TabErrorBoundary>
     )
   }
 
   return (
-    <TabErrorBoundary key={tab.sessionId} sessionId={tab.sessionId}>
-      <AgentView sessionId={tab.sessionId} />
+    <TabErrorBoundary key={renderTab.sessionId} sessionId={renderTab.sessionId}>
+      <AgentView sessionId={renderTab.sessionId} />
     </TabErrorBoundary>
   )
 }

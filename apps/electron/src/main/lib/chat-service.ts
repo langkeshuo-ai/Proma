@@ -584,13 +584,13 @@ export function stopAllGenerations(): void {
  */
 export async function generateTitle(input: GenerateTitleInput): Promise<string | null> {
   const { userMessage, channelId, modelId } = input
-  console.log('[标题生成] 开始生成标题:', { channelId, modelId, userMessage: userMessage.slice(0, 50) })
+  console.log('[标题生成] 开始生成标题:', { channelId, modelId })
 
   // 短消息直接使用原文作为标题，避免 AI 幻觉
   const trimmedMessage = userMessage.trim()
   if (trimmedMessage.length <= SHORT_MESSAGE_THRESHOLD) {
     const shortTitle = createFallbackTitle(trimmedMessage)
-    console.log('[标题生成] 消息过短，直接使用原文作为标题:', shortTitle)
+    console.log('[标题生成] 短消息使用本地标题')
     return shortTitle
   }
 
@@ -604,7 +604,7 @@ export async function generateTitle(input: GenerateTitleInput): Promise<string |
 
   if (channel.provider === 'openai-codex' || channel.provider === 'github-copilot') {
     const fallbackTitle = createFallbackTitle(userMessage)
-    console.log('[标题生成] OAuth 订阅渠道使用本地标题:', fallbackTitle)
+    console.log('[标题生成] OAuth 订阅渠道使用本地标题')
     return fallbackTitle
   }
 
@@ -637,10 +637,10 @@ export async function generateTitle(input: GenerateTitleInput): Promise<string |
       return (channel.provider === 'custom') ? createFallbackTitle(userMessage) : null
     }
 
-    console.log('[标题生成] 成功生成标题:', result)
+    console.log('[标题生成] 成功生成标题')
     return result
   } catch (error) {
-    console.warn('[标题生成] 请求失败:', error)
+    console.warn('[标题生成] 请求失败，使用既有兜底策略')
     // 自定义渠道的服务端偶发返回空标题/异常响应/超时，异常路径同样要完成重命名。
     return (channel.provider === 'custom') ? createFallbackTitle(userMessage) : null
   }

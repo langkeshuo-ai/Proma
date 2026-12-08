@@ -22,7 +22,7 @@
 
 import { calculateContextUsageRatio, inferContextWindow } from '@proma/shared'
 import type { SDKAssistantMessage, SDKResultMessage } from '@proma/shared'
-import { existsSync, readFileSync } from 'node:fs'
+import { closeSync, fstatSync, openSync, readSync } from 'node:fs'
 import { getAgentSessionMessagesPath } from './config-paths'
 
 interface UsageTokens {
@@ -42,52 +42,101 @@ function sumUsedTokens(usage: UsageTokens): number {
   )
 }
 
-export function getSessionContextUsageRatio(sessionId: string): number | undefined {
-  const filePath = getAgentSessionMessagesPath(sessionId)
-  if (!existsSync(filePath)) return undefined
+const JSONL_READ_CHUNK_BYTES = 64 * 1024
 
-  let lines: string[]
+/**
+ * 从 JSONL 文件尾部逐行读取，避免为了找到最后一条 usage 消息而把整个文件
+ * 读入内存并 split 成完整的行数组。回调返回 true 时立即停止读取。
+ */
+function readJsonlFromEnd(filePath: string, onLine: (line: string) => boolean): boolean {
+  let fd: number
   try {
-    lines = readFileSync(filePath, 'utf-8').split('\n')
+    fd = openSync(filePath, 'r')
   } catch {
-    return undefined
+    return false
   }
 
-  // 从尾部反向找最后一条带 usage 的 SDK 消息（result 优先，因为它带 modelUsage.contextWindow）。
-  // 命中即返回，绝大多数情况下只需解析最后一行（result）或最后几行。
-  for (let i = lines.length - 1; i >= 0; i--) {
-    const line = lines[i]
-    if (!line || !line.trim()) continue
+  const pendingParts: Buffer[] = []
+  const chunk = Buffer.allocUnsafe(JSONL_READ_CHUNK_BYTES)
 
+  try {
+    let fileOffset = fstatSync(fd).size
+    while (fileOffset > 0) {
+      const readLength = Math.min(JSONL_READ_CHUNK_BYTES, fileOffset)
+      fileOffset -= readLength
+      const bytesRead = readSync(fd, chunk, 0, readLength, fileOffset)
+      if (bytesRead === 0) break
+
+      const current = chunk.subarray(0, bytesRead)
+      let segmentEnd = bytesRead
+      for (let index = bytesRead - 1; index >= 0; index--) {
+        if (current[index] !== 0x0a) continue
+
+        const currentPart = current.subarray(index + 1, segmentEnd)
+        if (currentPart.length > 0 || pendingParts.length > 0) {
+          const line = Buffer.concat([currentPart, ...pendingParts]).toString('utf-8')
+          pendingParts.length = 0
+          if (line.trim() && onLine(line)) return true
+        }
+        segmentEnd = index
+      }
+
+      if (segmentEnd > 0) {
+        // `chunk` 会在下一轮 readSync 中复用，待跨块拼接的片段必须复制。
+        pendingParts.unshift(Buffer.from(current.subarray(0, segmentEnd)))
+      }
+    }
+
+    if (pendingParts.length > 0) {
+      const line = Buffer.concat(pendingParts).toString('utf-8')
+      return Boolean(line.trim() && onLine(line))
+    }
+    return false
+  } catch {
+    return false
+  } finally {
+    closeSync(fd)
+  }
+}
+
+export function getSessionContextUsageRatio(sessionId: string): number | undefined {
+  const filePath = getAgentSessionMessagesPath(sessionId)
+
+  let usageRatio: number | undefined
+  readJsonlFromEnd(filePath, (line) => {
     let parsed: unknown
     try {
       parsed = JSON.parse(line)
     } catch {
-      continue
+      return false
     }
 
     const msg = parsed as { type?: string }
 
     if (msg.type === 'result') {
       const result = parsed as SDKResultMessage
-      if (!result.usage) continue
+      if (!result.usage) return false
       const usedTokens = sumUsedTokens(result.usage)
       const contextWindow = pickResultContextWindow(result)
-      return calculateContextUsageRatio(usedTokens, contextWindow)
+      usageRatio = calculateContextUsageRatio(usedTokens, contextWindow)
+      return true
     }
 
     if (msg.type === 'assistant') {
       const asst = parsed as SDKAssistantMessage
       const usage = asst.message?.usage
-      if (!usage) continue
+      if (!usage) return false
       const usedTokens = sumUsedTokens(usage)
       const modelId = asst._channelModelId ?? asst.message?.model
       const contextWindow = inferContextWindow(modelId)
-      return calculateContextUsageRatio(usedTokens, contextWindow)
+      usageRatio = calculateContextUsageRatio(usedTokens, contextWindow)
+      return true
     }
-  }
 
-  return undefined
+    return false
+  })
+
+  return usageRatio
 }
 
 /**

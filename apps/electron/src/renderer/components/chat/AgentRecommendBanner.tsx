@@ -14,6 +14,7 @@
  */
 
 import * as React from 'react'
+import { useConversationMode } from '@/contexts/conversation-mode'
 import { useAtom, useStore } from 'jotai'
 import { toast } from 'sonner'
 import { Sparkles, X, ArrowRight } from 'lucide-react'
@@ -32,12 +33,13 @@ import { activeViewAtom } from '@/atoms/active-view'
 import { appModeAtom } from '@/atoms/app-mode'
 import { tabsAtom, activeTabIdAtom, openTab } from '@/atoms/tab-atoms'
 
-export function AgentRecommendBanner(): React.ReactElement | null {
+export function AgentRecommendBanner({ conversationId }: { conversationId: string }): React.ReactElement | null {
   const [recommendation, setRecommendation] = useAtom(pendingAgentRecommendationAtom)
   const store = useStore()
+  const { embedded, changeMode } = useConversationMode()
   const [migrating, setMigrating] = React.useState(false)
 
-  if (!recommendation) return null
+  if (!recommendation || recommendation.conversationId !== conversationId) return null
 
   const handleDismiss = (): void => {
     setRecommendation(null)
@@ -45,6 +47,11 @@ export function AgentRecommendBanner(): React.ReactElement | null {
 
   const handleMigrate = async (): Promise<void> => {
     if (migrating) return
+    if (embedded) {
+      setRecommendation(null)
+      changeMode('agent')
+      return
+    }
 
     const agentChannelId = store.get(agentChannelIdAtom)
     if (!agentChannelId) {
