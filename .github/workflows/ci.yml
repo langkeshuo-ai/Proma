@@ -17,9 +17,13 @@ concurrency:
 
 jobs:
   typecheck-test:
-    name: typecheck-test
-    runs-on: windows-latest
+    name: typecheck-test (${{ matrix.os }})
+    runs-on: ${{ matrix.os }}
     timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest]
     steps:
       - name: 检出代码
         uses: actions/checkout@v4
