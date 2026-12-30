@@ -21,9 +21,11 @@ test('Given a fresh planning database When planning data changes Then isolation,
     import assert from 'node:assert/strict'
     import { mkdirSync } from 'node:fs'
     import { join } from 'node:path'
+    import { homedir } from 'node:os'
     import { DatabaseSync } from 'node:sqlite'
     import * as manager from ${JSON.stringify(managerModulePath)}
 
+    assert.equal(homedir(), process.env.HOME, '子进程必须使用本用例的独立用户目录')
     const configDir = join(process.env.HOME, '.proma-dev')
     mkdirSync(configDir, { recursive: true })
     const now = Date.now()
@@ -113,7 +115,18 @@ test('Given a fresh planning database When planning data changes Then isolation,
 
     const result = spawnSync(electronBinary, [outputPath], {
       cwd: repoRoot,
-      env: { ...process.env, ELECTRON_RUN_AS_NODE: '1', HOME: home, PROMA_DEV: '1' },
+      // Windows的os.homedir()优先USERPROFILE，必须与验证脚本中的HOME使用同一夹具。
+      env: {
+        ...process.env,
+        ELECTRON_RUN_AS_NODE: '1',
+        HOME: home,
+        USERPROFILE: home,
+        APPDATA: home,
+        LOCALAPPDATA: home,
+        TEMP: home,
+        TMP: home,
+        PROMA_DEV: '1',
+      },
       encoding: 'utf8',
     })
     expect(result.status, `${result.stdout}\n${result.stderr}`).toBe(0)

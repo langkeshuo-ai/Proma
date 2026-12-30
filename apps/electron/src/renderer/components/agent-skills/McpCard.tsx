@@ -44,6 +44,21 @@ export function McpCard({
   const isBuiltin = entry.isBuiltin === true
   const target = targetLabel ?? (entry.type === 'stdio' ? entry.command : entry.url)
   const test = entry.lastTestResult
+  const diagnostic = test?.diagnostic
+  const safeTestMessage = diagnostic ? diagnostic.message : undefined
+  const healthLabel = diagnostic
+    ? ({
+      connected: '已连接',
+      empty_tools: '无可用工具',
+      auth_required: '需要授权',
+      unauthorized: '授权被拒绝',
+      unreachable: '连接不可达',
+      invalid_config: '配置有误',
+      handshake_failed: '握手失败',
+      tool_discovery_failed: '工具发现失败',
+      tool_execution_failed: '工具执行失败',
+    } as Record<string, string>)[diagnostic.status]
+    : undefined
 
   return (
     <div
@@ -115,6 +130,7 @@ export function McpCard({
         )}
         {test && (
           <span
+            title={diagnostic?.action ?? safeTestMessage}
             className={cn(
               'flex items-center gap-1 rounded-md px-1.5 py-0.5 text-[11px] font-medium',
               test.success
@@ -123,7 +139,7 @@ export function McpCard({
             )}
           >
             {test.success ? <CheckCircle2 size={12} /> : <XCircle size={12} />}
-            {test.success ? '连接正常' : '连接失败'}
+            {healthLabel ?? (test.success ? '连接正常' : '连接失败')}
           </span>
         )}
         {readOnly && (

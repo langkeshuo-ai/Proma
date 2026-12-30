@@ -1,8 +1,8 @@
-import type { AgentSessionMeta, AgentWorkspace, ConversationMeta } from '@proma/shared'
+import type { AgentSessionMeta, AgentWorkspace } from '@proma/shared'
 import type { SessionIndicatorStatus } from '@/atoms/agent-atoms'
 
 export type SwitchSectionId = 'collaboration' | 'recent'
-export type SwitchCandidateType = 'chat' | 'agent'
+export type SwitchCandidateType = 'agent'
 
 export interface SwitchCandidate {
   id: string
@@ -32,25 +32,20 @@ export interface BuildTabSwitcherModelInput {
   agentIndicatorMap: ReadonlyMap<string, SessionIndicatorStatus>
   agentSessions: readonly AgentSessionMeta[]
   agentWorkspaces: readonly AgentWorkspace[]
-  conversations: readonly ConversationMeta[]
   draftSessionIds: ReadonlySet<string>
-  streamingConversationIds: ReadonlySet<string>
   tabMru: readonly string[]
   unviewedCompletedIds: ReadonlySet<string>
 }
 
 /**
- * 构建 Ctrl+Tab 的候选模型。候选只来自 Chat 与 Agent 会话，
- * 不读取顶部 Tab，因此旧 Scratch Pad 不可能作为切换候选复活。
+ * 构建主区 Ctrl+Tab 的候选模型。只包含 Agent 会话，避免独立 Chat 作为主区入口。
  */
 export function buildTabSwitcherModel({
   activeSessionId,
   agentIndicatorMap,
   agentSessions,
   agentWorkspaces,
-  conversations,
   draftSessionIds,
-  streamingConversationIds,
   tabMru,
   unviewedCompletedIds,
 }: BuildTabSwitcherModelInput): SwitcherModel {
@@ -70,21 +65,11 @@ export function buildTabSwitcherModel({
     }
   }
 
-  const chatCandidates = conversations
-    .filter((conversation) => !conversation.archived && !draftSessionIds.has(conversation.id))
-    .map((conversation): SwitchCandidate => ({
-      id: conversation.id,
-      type: 'chat',
-      title: conversation.title || '新对话',
-      updatedAt: conversation.updatedAt,
-      status: streamingConversationIds.has(conversation.id) ? 'running' : 'idle',
-    }))
-
   const agentCandidates = agentSessions
     .filter((session) => !session.archived && !session.isDraft && !draftSessionIds.has(session.id))
     .map(buildAgentCandidate)
 
-  const allCandidates = [...chatCandidates, ...agentCandidates]
+  const allCandidates = agentCandidates
   const candidateById = new Map(allCandidates.map((candidate) => [candidate.id, candidate]))
   const activeAgentSession = activeSessionId
     ? agentSessions.find((session) => session.id === activeSessionId)

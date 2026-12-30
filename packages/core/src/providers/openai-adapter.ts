@@ -261,8 +261,12 @@ export class OpenAIAdapter implements ProviderAdapter {
 
       // 检查 finish_reason
       const finishReason = chunk.choices?.[0]?.finish_reason
-      if (finishReason === 'tool_calls') {
+      if (finishReason === 'tool_calls' || finishReason === 'function_call') {
         events.push({ type: 'done', stopReason: 'tool_use' })
+      } else if (finishReason === 'length' || finishReason === 'content_filter') {
+        events.push({ type: 'done', stopReason: finishReason })
+      } else if (finishReason === 'stop') {
+        events.push({ type: 'done' })
       }
 
       return events

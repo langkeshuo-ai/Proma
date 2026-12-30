@@ -6,7 +6,7 @@
  */
 
 import { createHash } from 'node:crypto'
-import { join, basename } from 'node:path'
+import { join, basename, isAbsolute, relative, resolve, sep } from 'node:path'
 import { mkdirSync, existsSync, cpSync, rmSync, readdirSync, readFileSync, copyFileSync } from 'node:fs'
 import { homedir } from 'node:os'
 import { rmSyncWithRetry } from './fs-retry'
@@ -96,13 +96,55 @@ export function getConversationsDir(): string {
 }
 
 /**
+ * 将相对路径解析到 root 根目录之内。
+ *
+ * 这是所有由 renderer 输入拼出的路径的唯一约束点：绝对路径、`..` 越界
+ * 以及同前缀兄弟目录（如 `/root-evil` 之于 `/root`）都会被拒绝。
+ *
+ * @param root 允许的根目录
+ * @param relativePath 待解析的相对路径
+ * @returns 位于 root 内的绝对路径
+ */
+export function resolveInsideRoot(root: string, relativePath: string): string {
+  if (isAbsolute(relativePath)) {
+    throw new Error(`路径必须是相对路径: ${relativePath}`)
+  }
+
+  const resolvedRoot = resolve(root)
+  const target = resolve(resolvedRoot, relativePath)
+  const rel = relative(resolvedRoot, target)
+
+  // rel === '' 表示就是根目录本身；绝对 rel 表示跨盘符；以 '..' 开头表示越界
+  if (rel === '') return target
+  if (rel === '..' || rel.startsWith(`..${sep}`) || isAbsolute(rel)) {
+    throw new Error(`路径越出允许的根目录: ${relativePath}`)
+  }
+
+  return target
+}
+
+/**
+ * 判断 target 是否位于 root 根目录之内（含 root 本身）。
+ *
+ * 使用 path.relative 做边界判断，避免 `startsWith` 被同前缀兄弟目录绕过。
+ */
+export function isPathInsideRoot(root: string, target: string): boolean {
+  const resolvedRoot = resolve(root)
+  const rel = relative(resolvedRoot, resolve(target))
+  if (rel === '') return true
+  return !(rel === '..' || rel.startsWith(`..${sep}`) || isAbsolute(rel))
+}
+
+/**
  * 获取指定对话的消息文件路径
+ *
+ * 路径始终落在 ~/.proma/conversations/ 内；非法 ID 会抛错而不是穿越目录。
  *
  * @param id 对话 ID
  * @returns ~/.proma/conversations/{id}.jsonl
  */
 export function getConversationMessagesPath(id: string): string {
-  return join(getConversationsDir(), `${id}.jsonl`)
+  return resolveInsideRoot(getConversationsDir(), `${id}.jsonl`)
 }
 
 /**
@@ -132,7 +174,12 @@ export function getAttachmentsDir(): string {
  * @returns ~/.proma/attachments/{conversationId}/
  */
 export function getConversationAttachmentsDir(conversationId: string): string {
-  const dir = join(getAttachmentsDir(), conversationId)
+  if (!conversationId) {
+    throw new Error('会话 ID 不能为空')
+  }
+
+  // 任何越出附件根目录的路径都会在 resolveInsideRoot 处被拒绝
+  const dir = resolveInsideRoot(getAttachmentsDir(), conversationId)
 
   if (!existsSync(dir)) {
     mkdirSync(dir, { recursive: true })
@@ -148,7 +195,7 @@ export function getConversationAttachmentsDir(conversationId: string): string {
  * @returns 完整路径 ~/.proma/attachments/{conversationId}/{uuid}.ext
  */
 export function resolveAttachmentPath(localPath: string): string {
-  return join(getAttachmentsDir(), localPath)
+  return resolveInsideRoot(getAttachmentsDir(), localPath)
 }
 
 /**
@@ -214,6 +261,11 @@ export function getUserProfilePath(): string {
  */
 export function getProxySettingsPath(): string {
   return join(getConfigDir(), 'proxy-settings.json')
+}
+
+/** 获取侧边聊天到 Agent 桥接任务索引路径。 */
+export function getAgentBridgeTasksPath(): string {
+  return join(getConfigDir(), 'agent-bridge-tasks.json')
 }
 
 /**

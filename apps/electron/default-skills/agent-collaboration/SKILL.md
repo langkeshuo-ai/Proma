@@ -1,8 +1,8 @@
 ---
 name: agent-collaboration
-description: Proma 协作子 Agent Skill。当需要并行探索多个方向（多样性探索）、对抗性审查验证已有方案、或多个长耗时独立任务需要真实可见的子会话时触发。用于判断是否以及如何调用 Proma 内置 collaboration 工具创建协作子会话。简单搜索、短调研、单文件修改、一次性代码审查由父会话直接使用普通工具完成。
+description: Proma 协作子 Agent Skill。当需要并行探索多个方向（多样性探索）、对抗性审查验证已有方案、或多个长耗时独立任务需要真实可见的子会话时触发。用于判断是否以及如何调用 Proma 内置 collaboration 工具创建协作子会话；用户明确要求“开新会话继续做”时使用 SessionHandoff 创建独立主会话，而不是协作子代理。简单搜索、短调研、单文件修改、一次性代码审查由父会话直接使用普通工具完成。
 group: proma
-version: "1.2.0"
+version: "1.2.1"
 ---
 
 # Proma Agent Collaboration
@@ -13,6 +13,7 @@ Proma 已提供内置 `collaboration` MCP 工具。你必须通过这些工具�
 
 可用工具：
 
+- `SessionHandoff`：创建独立主会话并交接任务；用于“开新会话继续做”，不是协作子代理。
 - `collaboration.list_available_agent_models`：查看父会话当前渠道下可用于协作子 Agent 的模型。
 - `collaboration.delegate_agent`：创建单个真实子会话；可选传入 `thinkingLevel`（`off/minimal/low/medium/high/xhigh/max`）为子会话设置思考强度。**返回只代表启动成功，不代表子任务完成**。记下返回的 `delegationId`，后续凡是需要该子任务结果才能回复、决策或交付，都必须调用 `collaboration.wait_for_delegations` 收敛；只有完全独立的主线可以先继续。
 - `collaboration.delegate_agents`：批量创建真实子会话，适合已经明确分片的大型并行任务；每个 `items[]` 可独立指定 `thinkingLevel`。**批量创建成功也不等于批次完成**。保存返回的全部 `delegationIds`，需要完整批次结果时必须用 `wait_for_delegations(mode=all)`。
@@ -26,6 +27,17 @@ Proma 已提供内置 `collaboration` MCP 工具。你必须通过这些工具�
 ## 先判断用哪种能力
 
 优先按下面顺序判断，不要把所有复杂任务都拆成子会话。
+
+### 用户明确要求“开新会话/新建会话接着做”
+
+这不是协作子代理。必须使用内置工具 `SessionHandoff` 创建独立 Agent 主会话：
+
+- 新会话出现在正常会话列表，**不写 `parentSessionId`**，不进入协作树，也不需要 `wait_for_delegations` 收敛。
+- 只交结构化交接信息：`goal`、`completed`、`remaining`、`verification`、`constraints`，不要复制全部聊天历史；可传 `handoffDocumentPath` 指向已有交接文档。
+- `start` 默认 true；传入 false 仅创建会话，稍后可再次调用并传 true 复用同一会话补启动。
+- 交接后来源会话在目标运行期间进入只读模式，不要再修改同一任务；目标完成或失败会在来源会话显示交接状态。
+- 该工具只对用户主会话开放；自动化、协作子代理、外部桥接和交接创建的新会话不能调用。
+- 用户说“开新会话继续做”时，绝不能用 `delegate_agent` / `delegate_agents` 代替。
 
 ### 用 Workflow / Skill 工作流
 

@@ -38,8 +38,9 @@ export const conversationsAtom = atom<ConversationMeta[]>([])
 /** 当前对话 ID */
 export const currentConversationIdAtom = atom<string | null>(null)
 
-/** Agent 会话右侧 Chat 面板，key 为 Agent sessionId，value 为 Chat conversationId */
-export const agentSideChatMapAtom = atom<Map<string, string>>(new Map())
+/* 侧边聊天已改为每个 Agent 会话可打开多个（Agent 运行时），相关 Atom 迁至 agent-atoms.ts：
+ *   agentSideChatMapAtom（Map<父会话 ID, 侧边聊天会话 ID[]>）。
+ * 旧的单例 sideChatSessionIdAtom 已移除。 */
 
 /** 右侧 Chat 的单条选区引用；与 Agent 的引用状态隔离，发送后由 ChatView 消费。 */
 export const conversationQuotedSelectionMapAtom = atom<Map<string, QuotedSelection>>(new Map())

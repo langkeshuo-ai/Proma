@@ -50,7 +50,7 @@ export interface ReasoningEncoding {
 }
 
 export interface ReasoningProfile {
-  id: 'deepseek-v4-flash' | 'deepseek-flash' | 'deepseek-v4-pro' | 'kimi-k3' | 'glm-5.2' | 'glm-5.3' | 'openai-reasoning-standard' | 'openai-reasoning-max' | 'openai-reasoning-astra' | 'openai-reasoning-sol-luna'
+  id: 'deepseek-v4-flash' | 'deepseek-flash' | 'deepseek-v4-pro' | 'kimi-k3' | 'glm-5.2' | 'glm-5.2-highspeed' | 'glm-5.3' | 'glm-5.3-highspeed' | 'openai-reasoning-standard' | 'openai-reasoning-max' | 'openai-reasoning-astra' | 'openai-reasoning-sol-luna'
   levels: readonly AgentThinkingLevel[]
   defaultLevel: AgentThinkingLevel
   normalize(level: AgentThinkingLevel | undefined): AgentThinkingLevel
@@ -351,31 +351,55 @@ export const REASONING_PROFILES: readonly ReasoningProfile[] = [
   OPENAI_SOL_LUNA_PROFILE,
 ]
 
+/**
+ * 第三方渠道常在模型 ID 前加 vendor 前缀（`hiyo-ds/deepseek-v4.1-flash-1017`），
+ * 也可能带 `zai_` 这类 SDK 前缀；档位映射只认模型名本身，先剥离再匹配。
+ */
+function normalizeReasoningModelId(modelId: string | undefined): string | undefined {
+  const normalized = modelId?.trim().toLowerCase()
+  if (!normalized) return undefined
+  const slashIndex = normalized.lastIndexOf('/')
+  const bare = slashIndex >= 0 ? normalized.slice(slashIndex + 1) : normalized
+  return bare.replace(/^zai_/, '').replace(/\[1m\]$/i, '')
+}
+
+/** `glm-5.3` / `glm-5.3-flash` / `glm-5.3-flashx` / `glm-5.3-highspeed` 视为同一档位族。 */
+const GLM_53_FAMILY_PATTERN = /^glm-5\.3(?:-(?:flashx?|highspeed))?$/
+/** `glm-5.2` / `glm-5.2-highspeed`。 */
+const GLM_52_FAMILY_PATTERN = /^glm-5\.2(?:-highspeed)?$/
+/** DeepSeek V4 家族接受 `v4` / `v4.1` / `v4-1` 这类版本写法。 */
+const DEEPSEEK_V4_FLASH_PATTERN = /^deepseek-(?:v)?4(?:[.\-]\d+)?-flash(?:-|$)/
+const DEEPSEEK_V4_PRO_PATTERN = /^deepseek-(?:v)?4(?:[.\-]\d+)?-pro(?:-|$)/
+/** `gpt-6.1-sol` 与 `gpt-6-sol` 属同一族，仅用于档位解析，不影响渠道路由。 */
+const GPT6_VERSION_PREFIX_PATTERN = /^gpt-6\.\d+/
+
 /** 仅按模型 ID 匹配，再以实际 transport 确认该模型是否有已验证的协议 encoding。 */
 export function resolveReasoningProfile(input: ResolveReasoningProfileInput): ReasoningProfile | undefined {
-  const modelId = input.modelId?.toLowerCase()
+  const modelId = normalizeReasoningModelId(input.modelId)
   if (!modelId) return undefined
+  // GPT-6 家族识别按官方 ID 书写，这里把带小版本号的写法（6.1）归一后再判断。
+  const gpt6ModelId = modelId.replace(GPT6_VERSION_PREFIX_PATTERN, 'gpt-6')
 
   const isOpenAITransport = input.transport === 'openai-completions' || input.transport === 'openai-responses'
   const isOpenAIReasoningModel = !modelId.endsWith('-chat-latest')
     && (modelId.startsWith('gpt-5') || /^(o1|o3|o4)(?:-|$)/.test(modelId))
-  if (isGpt6AstraFamily(modelId)) {
+  if (isGpt6AstraFamily(gpt6ModelId)) {
     return OPENAI_ASTRA_PROFILE.encodings[input.transport] ? OPENAI_ASTRA_PROFILE : undefined
   }
-  if (isGpt6SolFamily(modelId) || isGpt6LunaFamily(modelId)) {
+  if (isGpt6SolFamily(gpt6ModelId) || isGpt6LunaFamily(gpt6ModelId)) {
     return OPENAI_SOL_LUNA_PROFILE.encodings[input.transport] ? OPENAI_SOL_LUNA_PROFILE : undefined
   }
   const profile = /^deepseek-flash(?:-|$)/.test(modelId)
     ? DEEPSEEK_FLASH_PROFILE
-    : /^deepseek-v4-flash(?:-|$)/.test(modelId)
+    : DEEPSEEK_V4_FLASH_PATTERN.test(modelId)
       ? DEEPSEEK_V4_FLASH_PROFILE
-      : /^deepseek-v4-pro(?:-|$)/.test(modelId)
+      : DEEPSEEK_V4_PRO_PATTERN.test(modelId)
         ? DEEPSEEK_V4_PRO_PROFILE
       : /^(?:k3(?:-256k)?|kimi-k3)$/.test(modelId)
         ? K3_PROFILE
-        : modelId === 'glm-5.3' || modelId === 'glm-5.3-flash' || modelId === 'glm-5.3-flashx'
+        : GLM_53_FAMILY_PATTERN.test(modelId)
           ? GLM_53_PROFILE
-          : modelId === 'glm-5.2'
+          : GLM_52_FAMILY_PATTERN.test(modelId)
             ? GLM_52_PROFILE
             : isOpenAITransport && isOpenAIReasoningModel
               ? /^gpt-5\.6(?:-|$)/.test(modelId) ? OPENAI_MAX_PROFILE : OPENAI_STANDARD_PROFILE

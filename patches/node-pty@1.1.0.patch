@@ -35,3 +35,97 @@ index 98733dc0cd752b554bd94e45904ca341ad141bba..5844ccf314a4352fbe80ee06ba8b8ddb
  
  const DEFAULT_FILE = 'sh';
  const DEFAULT_NAME = 'xterm';
+diff --git a/src/windowsPtyAgent.ts b/src/windowsPtyAgent.ts
+--- a/src/windowsPtyAgent.ts
++++ b/src/windowsPtyAgent.ts
+@@ -114,6 +114,9 @@
+       writable: true
+     });
+     this._inSocket.setEncoding('utf8');
++    // 输出已排空后停 worker；等其退出再关输入，避免管道 EPIPE。
++    this._outSocket.once('close', () => this._conoutSocketWorker.dispose());
++    this._conoutSocketWorker.onClose(() => this._inSocket.destroy());
+ 
+     if (this._useConpty) {
+       const connect = (this._ptyNative as IConptyNative).connect(this._pty, commandLine, cwd, env, this._useConptyDll, c => this._$onProcessExit(c));
+diff --git a/lib/windowsPtyAgent.js b/lib/windowsPtyAgent.js
+--- a/lib/windowsPtyAgent.js
++++ b/lib/windowsPtyAgent.js
+@@ -85,6 +85,9 @@
+             writable: true
+         });
+         this._inSocket.setEncoding('utf8');
++        // 输出已排空后停 worker；等其退出再关输入，避免管道 EPIPE。
++        this._outSocket.once('close', function () { return _this._conoutSocketWorker.dispose(); });
++        this._conoutSocketWorker.onClose(function () { return _this._inSocket.destroy(); });
+         if (this._useConpty) {
+             var connect = this._ptyNative.connect(this._pty, commandLine, cwd, env, this._useConptyDll, function (c) { return _this._$onProcessExit(c); });
+             this._innerPid = connect.pid;
+diff --git a/src/windowsConoutConnection.ts b/src/windowsConoutConnection.ts
+--- a/src/windowsConoutConnection.ts
++++ b/src/windowsConoutConnection.ts
+@@ -33,6 +33,9 @@
+   private _drainTimeout: NodeJS.Timeout | undefined;
+   private _isDisposed: boolean = false;
+ 
++  private _onClose = new EventEmitter2<void>();
++  public get onClose(): IEvent<void> { return this._onClose.event; }
++
+   private _onReady = new EventEmitter2<void>();
+   public get onReady(): IEvent<void> { return this._onReady.event; }
+ 
+@@ -45,6 +48,7 @@
+     };
+     const scriptPath = __dirname.replace('node_modules.asar', 'node_modules.asar.unpacked');
+     this._worker = new Worker(join(scriptPath, 'worker/conoutSocketWorker.js'), { workerData });
++    this._worker.once('exit', () => this._onClose.fire());
+     this._worker.on('message', (message: ConoutWorkerMessage) => {
+       switch (message) {
+         case ConoutWorkerMessage.READY:
+@@ -57,7 +61,7 @@
+   }
+ 
+   dispose(): void {
+-    if (!this._useConptyDll && this._isDisposed) {
++    if (this._isDisposed) {
+       return;
+     }
+     this._isDisposed = true;
+diff --git a/lib/windowsConoutConnection.js b/lib/windowsConoutConnection.js
+--- a/lib/windowsConoutConnection.js
++++ b/lib/windowsConoutConnection.js
+@@ -68,12 +68,14 @@
+         this._conoutPipeName = _conoutPipeName;
+         this._useConptyDll = _useConptyDll;
+         this._isDisposed = false;
++        this._onClose = new eventEmitter2_1.EventEmitter2();
+         this._onReady = new eventEmitter2_1.EventEmitter2();
+         var workerData = {
+             conoutPipeName: _conoutPipeName
+         };
+         var scriptPath = __dirname.replace('node_modules.asar', 'node_modules.asar.unpacked');
+         this._worker = new worker_threads_1.Worker(path_1.join(scriptPath, 'worker/conoutSocketWorker.js'), { workerData: workerData });
++        this._worker.once('exit', function () { return _this._onClose.fire(); });
+         this._worker.on('message', function (message) {
+             switch (message) {
+                 case 1 /* READY */:
+@@ -84,13 +86,18 @@
+             }
+         });
+     }
++    Object.defineProperty(ConoutConnection.prototype, "onClose", {
++        get: function () { return this._onClose.event; },
++        enumerable: false,
++        configurable: true
++    });
+     Object.defineProperty(ConoutConnection.prototype, "onReady", {
+         get: function () { return this._onReady.event; },
+         enumerable: false,
+         configurable: true
+     });
+     ConoutConnection.prototype.dispose = function () {
+-        if (!this._useConptyDll && this._isDisposed) {
++        if (this._isDisposed) {
+             return;
+         }
+         this._isDisposed = true;

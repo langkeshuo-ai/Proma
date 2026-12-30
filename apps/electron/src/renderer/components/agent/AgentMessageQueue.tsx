@@ -2,6 +2,12 @@ import * as React from 'react'
 import { useSkillMentionNames } from './SkillMentionNamesProvider'
 import { CalendarDays, Clock3, CornerDownLeft, FileText, GripVertical, ListTodo, MessageSquareText, Paperclip, Quote, Server, Sparkles, Trash2, Undo2 } from 'lucide-react'
 import { Button } from '@/components/ui/button'
+import {
+  ContextMenu,
+  ContextMenuTrigger,
+  ContextMenuContent,
+  ContextMenuItem,
+} from '@/components/ui/context-menu'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip'
 import { cn } from '@/lib/utils'
 import {
@@ -19,6 +25,8 @@ interface AgentMessageQueueProps {
   onRecall: (messageId: string) => void
   onRemove: (messageId: string) => void
   onMove: (sourceId: string, targetId: string, placement: QueueDropPlacement) => void
+  /** 右键队列消息时以消息正文预填，创建依附主会话的协作子会话 */
+  onCreateSubSession?: (task: string) => void
 }
 
 export function AgentMessageQueue({
@@ -29,6 +37,7 @@ export function AgentMessageQueue({
   onRecall,
   onRemove,
   onMove,
+  onCreateSubSession,
 }: AgentMessageQueueProps): React.ReactElement | null {
   const [draggingId, setDraggingId] = React.useState<string | null>(null)
   const [dropTarget, setDropTarget] = React.useState<{ id: string; placement: QueueDropPlacement } | null>(null)
@@ -86,7 +95,7 @@ export function AgentMessageQueue({
           const isDropBefore = dropTarget?.id === item.id && dropTarget.placement === 'before'
           const isDropAfter = dropTarget?.id === item.id && dropTarget.placement === 'after'
 
-          return (
+          const row = (
             <div
               key={item.id}
               draggable
@@ -157,6 +166,22 @@ export function AgentMessageQueue({
                 </QueueIconButton>
               </div>
             </div>
+          )
+
+          // 无回调或仅附件无正文时不挂右键菜单
+          if (!onCreateSubSession || item.text.trim().length === 0) return row
+
+          return (
+            <ContextMenu key={item.id}>
+              <ContextMenuTrigger asChild>
+                {row}
+              </ContextMenuTrigger>
+              <ContextMenuContent className="w-48 z-[9999]">
+                <ContextMenuItem onClick={() => onCreateSubSession?.(item.text)}>
+                  创建子代理
+                </ContextMenuItem>
+              </ContextMenuContent>
+            </ContextMenu>
           )
         })}
       </div>

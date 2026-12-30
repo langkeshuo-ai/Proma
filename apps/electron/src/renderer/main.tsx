@@ -886,9 +886,8 @@ function TabStatePersistenceInitializer(): null {
   // 启动恢复：读取 settings.tabState + 校验会话有效性
   useEffect(() => {
     const restore = async (): Promise<void> => {
-      const [settings, conversations, activeAgentSessions] = await Promise.all([
+      const [settings, activeAgentSessions] = await Promise.all([
         window.electronAPI.getSettings(),
-        window.electronAPI.listConversations(),
         window.electronAPI.listActiveAgentSessions(),
       ])
       const tabState = settings.tabState
@@ -905,12 +904,9 @@ function TabStatePersistenceInitializer(): null {
       const agentSessions = [...activeAgentSessions, ...archivedAgentSessions]
 
       // 构建有效 sessionId 集合
-      const validSessionIds = new Set([
-        ...conversations.map((c) => c.id),
-        ...agentSessions.map((s) => s.id),
-      ])
+      const validSessionIds = new Set(agentSessions.map((session) => session.id))
 
-      // 过滤 diff 类型 Tab（不持久化），同时过滤掉已被删除的会话
+      // 主区只恢复有效 Agent 标签；旧 Chat 数据留在磁盘，不恢复为主区入口。
       const validTabs = tabState.tabs.filter(
         (t): t is TabItem =>
           typeof t === 'object' &&
@@ -919,7 +915,7 @@ function TabStatePersistenceInitializer(): null {
           'sessionId' in t &&
           'type' in t &&
           'title' in t &&
-          (t.type === 'chat' || t.type === 'agent') &&
+          t.type === 'agent' &&
           validSessionIds.has(t.sessionId),
       )
       if (validTabs.length === 0) return
@@ -946,13 +942,8 @@ function TabStatePersistenceInitializer(): null {
 
       // 同步 appMode 和 currentSessionId
       if (activeTab) {
-        if (activeTab.type === 'chat') {
-          store.set(appModeAtom, 'chat')
-          store.set(currentConversationIdAtom, activeTab.sessionId)
-        } else {
-          store.set(appModeAtom, 'agent')
-          store.set(currentAgentSessionIdAtom, activeTab.sessionId)
-        }
+        store.set(appModeAtom, 'agent')
+        store.set(currentAgentSessionIdAtom, activeTab.sessionId)
       }
 
       console.log(`[TabRestore] 已恢复当前会话入口，历史标签 ${validTabs.length} 个已收敛到左侧列表`)

@@ -5,7 +5,7 @@
  * MCP handshake + listTools 验证，并且仅在验证成功后写入 enabled=true。
  */
 
-import type { McpServerEntry, McpTransportType, WorkspaceMcpConfig } from '@proma/shared'
+import type { McpHealthDiagnostic, McpServerEntry, McpTransportType, WorkspaceMcpConfig } from '@proma/shared'
 import { getWorkspaceMcpConfig, saveWorkspaceMcpConfig } from './agent-workspace-manager'
 import {
   buildWorkspaceMcpEntry,
@@ -43,6 +43,7 @@ export interface WorkspaceMcpServerSummary {
   type: McpTransportType
   enabled: boolean
   verified: boolean
+  diagnostic?: McpHealthDiagnostic
 }
 
 export interface ConfigureWorkspaceMcpResult extends WorkspaceMcpServerSummary {
@@ -58,6 +59,7 @@ function summarize(name: string, entry: McpServerEntry): WorkspaceMcpServerSumma
     type: entry.type,
     enabled: entry.enabled,
     verified: entry.lastTestResult?.success === true,
+    ...(entry.lastTestResult?.diagnostic ? { diagnostic: entry.lastTestResult.diagnostic } : {}),
   }
 }
 
@@ -106,7 +108,8 @@ export async function configureWorkspaceMcp(
       lastTestResult: {
         success: validation.valid,
         message: validation.valid ? (validation.message ?? 'MCP 连接成功') : (validation.reason ?? 'MCP 连接失败'),
-        timestamp: Date.now(),
+        timestamp: validation.diagnostic.timestamp,
+        diagnostic: validation.diagnostic,
       },
     }
     saveWorkspaceMcpConfig(workspaceSlug, {

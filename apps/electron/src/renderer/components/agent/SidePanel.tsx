@@ -7,7 +7,7 @@
 
 import * as React from 'react'
 import { useAtom, useAtomValue, useSetAtom } from 'jotai'
-import { X, ExternalLink, ChevronRight, MoreHorizontal, FolderSearch, Pencil, FolderInput, GitBranch, GitMerge, MessageSquarePlus, FileDiff, FileText, FolderOpen, Globe, MessageCircle, Brain, Split, Blocks, CalendarDays, ListTodo, Clock, ServerCog, SquareTerminal, Terminal } from 'lucide-react'
+import { Activity, X, ExternalLink, ChevronRight, MoreHorizontal, FolderSearch, Pencil, FolderInput, GitBranch, GitMerge, MessageSquarePlus, FileDiff, FileText, FolderOpen, Globe, MessageCircle, Brain, Split, Blocks, CalendarDays, ListTodo, Clock, ServerCog, SquareTerminal, Terminal } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { toast } from 'sonner'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip'
@@ -18,6 +18,7 @@ import {
   DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu'
 import { cn } from '@/lib/utils'
+import { createSideChatAgentSession } from '@/lib/side-chat'
 import { getAttachedDirectoryStateKey } from '@/components/file-browser/file-browser-roots'
 import { useFileTreeExpanded } from '@/components/file-browser/use-file-tree-expanded'
 import { useAttachedDirectoryChildren } from '@/components/file-browser/use-attached-directory-children'
@@ -27,8 +28,11 @@ import { FileBrowser, FileDropZone, FileTypeIcon, FileSearchBar, computeRevealAn
 import { DiffPanelTabBar } from '@/components/diff/DiffPanelTabBar'
 import type { RightWorkspaceTabDragState, WorkspacePanelTab } from '@/components/diff/DiffPanelTabBar'
 import { DiffChangesList } from '@/components/diff/DiffChangesList'
-import { ChatView } from '@/components/chat/ChatView'
 import { AgentView } from '@/components/agent/AgentView'
+import { SideChatView } from './SideChatView'
+import { ActivityPanel } from './ActivityPanel'
+import { activityDelegationsAtomFamily, activitySessionMetaAtomFamily } from '@/atoms/activity-atoms'
+import { sideChatModeMapAtom } from '@/atoms/side-chat-atoms'
 import { VaultView } from '@/components/vault/VaultView'
 import { OBSIDIAN_NAME, ObsidianIcon } from '@/components/obsidian/obsidian-brand'
 import {
@@ -74,6 +78,7 @@ import {
   getBrowserSidePanelTab,
   getBrowserTabIdFromSidePanelTab,
   getDelegationSidePanelTab,
+  getDelegationSessionIdFromSidePanelTab,
   getExplorationSessionIdFromSidePanelTab,
   getExplorationSidePanelTab,
   getPreviewIdFromSidePanelTab,
@@ -82,19 +87,27 @@ import {
   getTerminalSidePanelTab,
 } from '@/atoms/agent-atoms'
 import type { AgentSidePanelTab, AgentFileSourceFilter, AgentExplorationBranchTab, WorkspaceComponentTab } from '@/atoms/agent-atoms'
+import {
+  agentSideChatMapAtom,
+  addSideChatSession,
+  removeSideChatSession,
+  getSideChatSidePanelTab,
+  getSideChatSessionIdFromSidePanelTab,
+  getSideChatTabLabel,
+} from '@/atoms/agent-atoms'
 import { WorkspaceMemoryTab } from '@/components/agent-skills/WorkspaceMemoryTab'
 import { AgentSkillsView } from '@/components/agent-skills/AgentSkillsView'
 import { PlanningView } from '@/components/planning/PlanningView'
 import { AutomationFormView } from '@/components/automation/AutomationFormView'
 import { automationFormAtom } from '@/atoms/automation-atoms'
 import { memoryFileNavigationAtom, workspaceMemoryChangesAtom } from '@/atoms/memory-change-atoms'
-import { agentSideChatMapAtom } from '@/atoms/chat-atoms'
 import {
   browserPanelMinimizedMapAtom,
   browserPanelOpenMapAtom,
   browserPendingNavigationMapAtom,
   browserStateMapAtom,
 } from '@/atoms/browser-atoms'
+
 import { BrowserPanel } from '@/components/browser/BrowserPanel'
 import {
   getPreviewFileId,
@@ -115,7 +128,7 @@ import {
   recordRightPanelTabVisit,
   removeRightPanelTabFromHistory,
 } from '@/lib/right-panel-tab-history'
-import { getDelegatedChildSessionStatus, getDelegationStatusIconClass } from '@/lib/agent-session-list'
+import { getDelegatedChildSessionStatus, getDelegationStatusIconClass, selectDelegatedSession } from '@/lib/agent-session-list'
 import { markSessionCompletionViewed } from '@/lib/agent-completion-presence'
 import { rememberStopGenerationTarget } from '@/lib/stop-generation-target'
 import { TerminalTabContent } from '@/components/tabs/TerminalTabContent'
@@ -452,6 +465,9 @@ function ExplorationBringBackAction({
   )
 }
 
+/** 空侧边聊天列表常量：避免每次渲染都新建数组导致依赖抖动。 */
+const EMPTY_SIDE_CHATS: readonly string[] = []
+
 interface SidePanelProps {
   sessionId: string
   sessionPath: string | null
@@ -562,7 +578,8 @@ export function SidePanel({ sessionId, sessionPath, activeTab, onTabChange, widt
   const selectedWorkspaceId = useAtomValue(currentAgentWorkspaceIdAtom)
   const workspaces = useAtomValue(agentWorkspacesAtom)
   const sessions = useAtomValue(agentSessionsAtom)
-  const currentWorkspaceId = sessions.find((session) => session.id === sessionId)?.workspaceId ?? selectedWorkspaceId
+  const sessionMeta = useAtomValue(activitySessionMetaAtomFamily(sessionId))
+  const currentWorkspaceId = sessionMeta?.workspaceId ?? selectedWorkspaceId
   const currentWorkspace = workspaces.find((workspace) => workspace.id === currentWorkspaceId)
   const workspaceSlug = currentWorkspace?.slug ?? null
   const projectRootPath = currentWorkspace?.projectRootPath ?? null
@@ -854,22 +871,51 @@ export function SidePanel({ sessionId, sessionPath, activeTab, onTabChange, widt
   const hasSessionAttachedItems = attachedDirs.length > 0 || attachedFiles.length > 0
   const hasWorkspaceAttachedItems = wsAttachedDirs.length > 0 || wsAttachedFiles.length > 0
   const sideChatMap = useAtomValue(agentSideChatMapAtom)
+  const sideChatModes = useAtomValue(sideChatModeMapAtom)
   const setSideChatMap = useSetAtom(agentSideChatMapAtom)
-  const sideChatConversationId = sideChatMap.get(sessionId) ?? null
+  // 本会话已打开的侧边聊天（按打开顺序，用于「侧边聊天 2/3」编号）。
+  const sideChatSessionIds = sideChatMap.get(sessionId) ?? EMPTY_SIDE_CHATS
+  // 侧边聊天是 Agent 会话：剔除已不存在的会话 ID（被删除），避免留下指向空会话的 Tab。
+  const sessionIdsKey = sideChatSessionIds.join('|')
+  React.useEffect(() => {
+    if (sideChatSessionIds.length === 0) return
+    let cancelled = false
+    window.electronAPI.listAgentSessions().then((agentSessionList) => {
+      if (cancelled) return
+      const alive = new Set(agentSessionList.map((item) => item.id))
+      setSideChatMap((prev) => {
+        const current = prev.get(sessionId) ?? []
+        const remaining = current.filter((id) => alive.has(id))
+        if (remaining.length === current.length) return prev
+        const next = new Map(prev)
+        if (remaining.length > 0) next.set(sessionId, remaining)
+        else next.delete(sessionId)
+        return next
+      })
+    }).catch(console.error)
+    return () => { cancelled = true }
+    // sessionIdsKey 精确表达「打开的集合」变化；不直接依赖数组引用，避免每次渲染重跑。
+  }, [sessionIdsKey, sessionId, setSideChatMap])
   const sideTemporaryAgentMap = useAtomValue(agentSideTemporaryAgentMapAtom)
   const setSideTemporaryAgentMap = useSetAtom(agentSideTemporaryAgentMapAtom)
   const sideTemporaryAgents = sideTemporaryAgentMap.get(sessionId) ?? []
   const sideDelegationMap = useAtomValue(agentSideDelegationMapAtom)
   const setSideDelegationMap = useSetAtom(agentSideDelegationMapAtom)
   const setUnviewedDelegatedCompleted = useSetAtom(unviewedCompletedDelegatedSessionIdsAtom)
-  const sideDelegationSessionId = sideDelegationMap.get(sessionId) ?? null
+  const sideDelegationSessionIds = sideDelegationMap.get(sessionId) ?? []
+  const activeDelegationSessionId = getDelegationSessionIdFromSidePanelTab(activeTab)
+  const selectedDelegationSessionId = activeDelegationSessionId ?? sideDelegationSessionIds[sideDelegationSessionIds.length - 1] ?? null
   const agentIndicatorMap = useAtomValue(agentSessionIndicatorMapAtom)
   const terminalTabsMap = useAtomValue(agentTerminalTabsAtom)
   const setTerminalTabsMap = useSetAtom(agentTerminalTabsAtom)
   const terminalTabs = terminalTabsMap.get(sessionId) ?? []
   const activeTerminalId = getTerminalIdFromSidePanelTab(activeTab)
-  const selectedDelegationSession = sideDelegationSessionId
-    ? sessions.find((item) => item.id === sideDelegationSessionId && item.parentSessionId === sessionId && !!item.sourceDelegationId) ?? null
+  const activityDelegations = useAtomValue(activityDelegationsAtomFamily(sessionId))
+  const delegationSessions = sideDelegationSessionIds
+    .map((childSessionId) => activityDelegations.find((item) => item.id === childSessionId))
+    .filter((item): item is AgentSessionMeta => Boolean(item))
+  const selectedDelegationSession = selectedDelegationSessionId
+    ? delegationSessions.find((item) => item.id === selectedDelegationSessionId) ?? null
     : null
   const selectedDelegationStatus = selectedDelegationSession
     ? getDelegatedChildSessionStatus(selectedDelegationSession, agentIndicatorMap)
@@ -902,10 +948,13 @@ export function SidePanel({ sessionId, sessionPath, activeTab, onTabChange, widt
   const setMemoryNavigationRequest = useSetAtom(memoryFileNavigationAtom)
   const latestMemoryChange = workspaceSlug ? memoryChangesMap.get(workspaceSlug)?.[0] : undefined
   const lastActivatedMemoryChangeRef = React.useRef<string | null>(null)
-  const effectiveActiveTab: AgentSidePanelTab = activeTab === 'chat' && !sideChatConversationId
+  // 旧的 'chat' 单例 Tab 已废弃；指向已关闭侧边聊天的 Tab 回落到文件视图。
+  const activeSideChatId = getSideChatSessionIdFromSidePanelTab(activeTab)
+  const activeSideChatAlive = activeSideChatId ? sideChatSessionIds.includes(activeSideChatId) : true
+  const effectiveActiveTab: AgentSidePanelTab = activeTab === 'chat' || !activeSideChatAlive
     ? 'files'
     // `temporary-agent` 是旧的单分支内存状态；新状态使用 exploration:<sessionId>。
-    : activeTab === 'temporary-agent' || (activeExplorationSessionId !== null && !activeExplorationBranch) || (activeTab === 'delegation' && !selectedDelegationSession) || (activeTerminalId !== null && !terminalTabs.some((terminal) => terminal.terminalId === activeTerminalId))
+    : activeTab === 'temporary-agent' || (activeExplorationSessionId !== null && !activeExplorationBranch) || (activeTab === 'delegation' && !selectedDelegationSession) || (activeDelegationSessionId !== null && !selectedDelegationSession) || (activeTerminalId !== null && !terminalTabs.some((terminal) => terminal.terminalId === activeTerminalId))
       ? 'files'
       : isWorkspaceComponentTab(activeTab) && (!workspaceSlug || !workspaceComponentTabs.includes(activeTab) || !isWorkspaceComponentEnabled(activeTab))
         ? 'files'
@@ -985,14 +1034,25 @@ export function SidePanel({ sessionId, sessionPath, activeTab, onTabChange, widt
     if (getPreviewIdFromSidePanelTab(activeTab) === previewId) returnToPreviousTabAfterClose(getPreviewSidePanelTab(previewId))
   }, [activeTab, previewFiles, returnToPreviousTabAfterClose, sessionId, setPreviewContentRefreshVersion, setPreviewFileMap, setPreviewFilesMap, setPreviewOpenMap, setPreviewResolvedPaths])
 
-  const handleCloseChatTab = React.useCallback(() => {
-    setSideChatMap((prev) => {
-      if (!prev.has(sessionId)) return prev
-      const next = new Map(prev)
-      next.delete(sessionId)
-      return next
-    })
-    if (activeTab === 'chat') returnToPreviousTabAfterClose('chat')
+  /** 从「+」菜单或其它入口打开侧边聊天：每次都新建一条（侧边聊天、侧边聊天 2、3 …）。 */
+  const handleOpenChatTab = React.useCallback(async (): Promise<void> => {
+    try {
+      // 侧边聊天是 Agent 会话：继承主会话的渠道、模型与工作区，因此具备工具与权限能力。
+      const sideChatSession = await createSideChatAgentSession(sessionId)
+      setSideChatMap((prev) => addSideChatSession(prev, sessionId, sideChatSession.id))
+      setIsOpen(true)
+      onTabChange(getSideChatSidePanelTab(sideChatSession.id))
+    } catch (error) {
+      console.error('[SidePanel] 打开侧边聊天失败:', error)
+    }
+  }, [onTabChange, sessionId, setSideChatMap, setIsOpen])
+
+  /** 关闭某个侧边聊天：只移除该 Tab，其它侧边聊天保留。 */
+  const handleCloseChatTab = React.useCallback((sideChatSessionId: string) => {
+    setSideChatMap((prev) => removeSideChatSession(prev, sessionId, sideChatSessionId))
+    if (getSideChatSessionIdFromSidePanelTab(activeTab) === sideChatSessionId) {
+      returnToPreviousTabAfterClose(getSideChatSidePanelTab(sideChatSessionId))
+    }
   }, [activeTab, returnToPreviousTabAfterClose, sessionId, setSideChatMap])
 
   const handleCloseExplorationTab = React.useCallback((branchSessionId: string) => {
@@ -1010,15 +1070,18 @@ export function SidePanel({ sessionId, sessionPath, activeTab, onTabChange, widt
     }
   }, [activeTab, returnToPreviousTabAfterClose, sessionId, setSideTemporaryAgentMap])
 
-  const handleCloseDelegationTab = React.useCallback(() => {
+  const handleCloseDelegationTab = React.useCallback((childSessionId: string) => {
     setSideDelegationMap((prev) => {
-      if (!prev.has(sessionId)) return prev
+      const current = prev.get(sessionId) ?? []
+      const remaining = current.filter((id) => id !== childSessionId)
+      if (remaining.length === current.length) return prev
       const next = new Map(prev)
-      next.delete(sessionId)
+      if (remaining.length > 0) next.set(sessionId, remaining)
+      else next.delete(sessionId)
       return next
     })
-    if (activeTab === 'delegation') {
-      returnToPreviousTabAfterClose(getDelegationSidePanelTab())
+    if (getDelegationSessionIdFromSidePanelTab(activeTab) === childSessionId) {
+      returnToPreviousTabAfterClose(getDelegationSidePanelTab(childSessionId))
     }
   }, [activeTab, returnToPreviousTabAfterClose, sessionId, setSideDelegationMap])
 
@@ -1043,21 +1106,21 @@ export function SidePanel({ sessionId, sessionPath, activeTab, onTabChange, widt
 
   // 子 Agent 被从左侧删除后，同样移除右侧的悬空观察 Tab；不改变左侧树的现有渲染与排序。
   React.useEffect(() => {
-    if (!sideDelegationSessionId) return
-    const validChildIds = new Set(sessions
-      .filter((item) => item.parentSessionId === sessionId && !!item.sourceDelegationId)
-      .map((item) => item.id))
-    if (validChildIds.has(sideDelegationSessionId)) return
+    if (sideDelegationSessionIds.length === 0) return
+    const validChildIds = new Set(activityDelegations.map((item) => item.id))
+    const remaining = sideDelegationSessionIds.filter((childId) => validChildIds.has(childId))
+    if (remaining.length === sideDelegationSessionIds.length) return
     setSideDelegationMap((prev) => {
-      if (prev.get(sessionId) !== sideDelegationSessionId) return prev
       const next = new Map(prev)
-      next.delete(sessionId)
+      if (remaining.length > 0) next.set(sessionId, remaining)
+      else next.delete(sessionId)
       return next
     })
-    if (activeTab === 'delegation') {
-      returnToPreviousTabAfterClose(getDelegationSidePanelTab())
+    const activeChildId = getDelegationSessionIdFromSidePanelTab(activeTab)
+    if (activeChildId && !validChildIds.has(activeChildId)) {
+      returnToPreviousTabAfterClose(getDelegationSidePanelTab(activeChildId))
     }
-  }, [activeTab, returnToPreviousTabAfterClose, sessionId, sessions, setSideDelegationMap, sideDelegationSessionId])
+  }, [activeTab, activityDelegations, returnToPreviousTabAfterClose, sessionId, setSideDelegationMap, sideDelegationSessionIds])
 
   // 浏览器状态由 MainArea 的全局订阅同步到 atom；右侧工作区只负责呈现和显式打开。
   // 这样切换文件/改动时 BrowserSlot 会正确隐藏原生 WebContentsView，而不会销毁网页会话。
@@ -1154,15 +1217,22 @@ export function SidePanel({ sessionId, sessionPath, activeTab, onTabChange, widt
   }, [sessionId, setIsOpen])
 
   const handleWorkspaceTabChange = React.useCallback((tab: AgentSidePanelTab) => {
-    if (tab === 'delegation' && sideDelegationSessionId) {
-      rememberStopGenerationTarget({ kind: 'agent', sessionId: sideDelegationSessionId })
-      markDelegationSessionViewed(sideDelegationSessionId)
+    const delegationSessionId = getDelegationSessionIdFromSidePanelTab(tab)
+    if (delegationSessionId && sideDelegationSessionIds.includes(delegationSessionId)) {
+      rememberStopGenerationTarget({ kind: 'agent', sessionId: delegationSessionId })
+      markDelegationSessionViewed(delegationSessionId)
     } else {
       const explorationSessionId = getExplorationSessionIdFromSidePanelTab(tab)
       if (explorationSessionId && sideTemporaryAgents.some((branch) => branch.sessionId === explorationSessionId)) {
         rememberStopGenerationTarget({ kind: 'agent', sessionId: explorationSessionId })
-      } else if (tab === 'chat' && sideChatConversationId) {
-        rememberStopGenerationTarget({ kind: 'chat', sessionId: sideChatConversationId })
+      } else {
+        const sideChatId = getSideChatSessionIdFromSidePanelTab(tab)
+        if (sideChatId && sideChatSessionIds.includes(sideChatId)) {
+          const state = sideChatModes.get(sideChatId)
+          rememberStopGenerationTarget(state?.mode === 'chat' && state.conversationId
+            ? { kind: 'chat', sessionId: state.conversationId }
+            : { kind: 'agent', sessionId: sideChatId })
+        }
       }
     }
 
@@ -1186,7 +1256,7 @@ export function SidePanel({ sessionId, sessionPath, activeTab, onTabChange, widt
     if (queue.sessionId !== sessionId) return
     queue.desiredTabId = browserTabId
     flushBrowserTabSelection()
-  }, [flushBrowserTabSelection, markDelegationSessionViewed, onTabChange, previewFiles, sessionId, setPreviewFileMap, sideChatConversationId, sideDelegationSessionId, sideTemporaryAgents, split, updateSplit])
+  }, [flushBrowserTabSelection, markDelegationSessionViewed, onTabChange, previewFiles, sessionId, setPreviewFileMap, sideChatModes, sideChatSessionIds, sideDelegationSessionIds, sideTemporaryAgents, split, updateSplit])
 
   // Agent/浏览器等外部事件仍只更新兼容 activeTab；分屏时把新目标落到当前焦点 Pane。
   React.useEffect(() => {
@@ -1280,8 +1350,19 @@ export function SidePanel({ sessionId, sessionPath, activeTab, onTabChange, widt
     if (!isWorkspaceComponentEnabled(activeTab)) onTabChange('files')
   }, [activeTab, isWorkspaceComponentEnabled, onTabChange])
 
+  const handleOpenActivityChild = React.useCallback((child: AgentSessionMeta): void => {
+    if (child.parentSessionId !== sessionId || !child.sourceDelegationId) return
+    setSideDelegationMap((previous) => selectDelegatedSession(previous, sessionId, child.id))
+    rememberStopGenerationTarget({ kind: 'agent', sessionId: child.id })
+    markDelegationSessionViewed(child.id)
+    const tab = getDelegationSidePanelTab(child.id)
+    if (split) updateSplit(selectRightWorkspaceSplitTab(split, tab))
+    onTabChange(tab)
+  }, [markDelegationSessionViewed, onTabChange, sessionId, setSideDelegationMap, split, updateSplit])
+
   const [isAddTabMenuOpen, setIsAddTabMenuOpen] = React.useState(false)
   const workspaceTabs = React.useMemo<WorkspacePanelTab[]>(() => [
+    { id: 'activity', label: '活动', icon: <Activity className="size-3.5" /> },
     { id: 'files', label: '文件', icon: <FolderOpen className="size-3.5" /> },
     { id: 'changes', label: '改动', icon: <FileDiff className="size-3.5" /> },
     ...workspaceComponentTabs.map((component) => {
@@ -1308,20 +1389,28 @@ export function SidePanel({ sessionId, sessionPath, activeTab, onTabChange, widt
       icon: <SquareTerminal className="size-3.5" />,
       closable: true,
     })),
-    ...(sideChatConversationId ? [{ id: 'chat' as const, label: '问答', icon: <MessageCircle className="size-3.5" />, closable: true }] : []),
+    ...sideChatSessionIds.map((sideChatSessionId, index) => ({
+      id: getSideChatSidePanelTab(sideChatSessionId),
+      label: getSideChatTabLabel(index),
+      icon: <MessageCircle className="size-3.5" />,
+      closable: true,
+    })),
     ...sideTemporaryAgents.map((branch) => ({
       id: getExplorationSidePanelTab(branch.sessionId),
       label: sessions.find((item) => item.id === branch.sessionId)?.title || '探索分支',
       icon: <Split className="size-3.5" />,
       closable: true,
     })),
-    ...(selectedDelegationSession && selectedDelegationStatus ? [{
-      id: getDelegationSidePanelTab(),
-      label: getDelegationTabLabel(selectedDelegationSession.title),
-      icon: <GitBranch className={cn('size-3.5', getDelegationStatusIconClass(selectedDelegationStatus))} />,
-      status: selectedDelegationStatus,
-      closable: true,
-    }] : []),
+    ...delegationSessions.map((delegationSession) => {
+      const status = getDelegatedChildSessionStatus(delegationSession, agentIndicatorMap)
+      return {
+        id: getDelegationSidePanelTab(delegationSession.id),
+        label: getDelegationTabLabel(delegationSession.title),
+        icon: <GitBranch className={cn('size-3.5', getDelegationStatusIconClass(status))} />,
+        status,
+        closable: true,
+      }
+    }),
     ...(browserState?.tabs.map((tab) => ({
       id: getBrowserSidePanelTab(tab.tabId),
       label: tab.title || '新建标签页',
@@ -1330,7 +1419,7 @@ export function SidePanel({ sessionId, sessionPath, activeTab, onTabChange, widt
       closable: true,
       activity: showBrowserActivity && activeBrowserTabId !== tab.tabId && browserState.activeTabId === tab.tabId,
     })) ?? []),
-  ], [activeBrowserTabId, browserState, previewFiles, selectedDelegationSession, selectedDelegationStatus, sessions, showBrowserActivity, sideChatConversationId, sideTemporaryAgents, terminalTabs, workspaceComponentTabs])
+  ], [activeBrowserTabId, agentIndicatorMap, browserState, delegationSessions, previewFiles, sessions, showBrowserActivity, sideChatSessionIds, sideTemporaryAgents, terminalTabs, workspaceComponentTabs])
   workspaceTabsRef.current = workspaceTabs
 
   React.useEffect(() => {
@@ -1375,10 +1464,12 @@ export function SidePanel({ sessionId, sessionPath, activeTab, onTabChange, widt
     }
     const previewId = getPreviewIdFromSidePanelTab(tab)
     if (previewId) { handleClosePreviewTab(previewId); return }
-    if (tab === 'chat') { handleCloseChatTab(); return }
+    const sideChatSessionId = getSideChatSessionIdFromSidePanelTab(tab)
+    if (sideChatSessionId) { handleCloseChatTab(sideChatSessionId); return }
     const explorationSessionId = getExplorationSessionIdFromSidePanelTab(tab)
     if (explorationSessionId) { handleCloseExplorationTab(explorationSessionId); return }
-    if (tab === 'delegation') { handleCloseDelegationTab(); return }
+    const delegationSessionId = getDelegationSessionIdFromSidePanelTab(tab)
+    if (delegationSessionId) { handleCloseDelegationTab(delegationSessionId); return }
     const browserTabId = getBrowserTabIdFromSidePanelTab(tab)
     if (browserTabId) void handleCloseBrowserTab(browserTabId)
   }, [exitSplitInsteadOfClosingBoundTab, handleCloseBrowserTab, handleCloseChatTab, handleCloseDelegationTab, handleCloseExplorationTab, handleClosePreviewTab, returnToPreviousTabAfterClose, sessionId, setTerminalTabsMap, setWorkspaceComponentTabs])
@@ -1553,9 +1644,10 @@ export function SidePanel({ sessionId, sessionPath, activeTab, onTabChange, widt
     const paneExplorationBranch = paneExplorationSessionId
       ? sideTemporaryAgents.find((branch) => branch.sessionId === paneExplorationSessionId) ?? null
       : null
-    const paneDelegationSessionId = paneTab === 'delegation' ? sideDelegationSessionId : null
-    const paneDelegationSession = paneDelegationSessionId
-      ? sessions.find((item) => item.id === paneDelegationSessionId && item.parentSessionId === sessionId && !!item.sourceDelegationId) ?? null
+    const paneSideChatSessionId = getSideChatSessionIdFromSidePanelTab(paneTab)
+    const paneDelegationSessionId = getDelegationSessionIdFromSidePanelTab(paneTab)
+    const paneDelegationSession = paneDelegationSessionId && sideDelegationSessionIds.includes(paneDelegationSessionId)
+      ? activityDelegations.find((item) => item.id === paneDelegationSessionId) ?? null
       : null
     const paneTerminalId = getTerminalIdFromSidePanelTab(paneTab)
     const paneTerminal = paneTerminalId ? terminalTabs.find((terminal) => terminal.terminalId === paneTerminalId) ?? null : null
@@ -1579,7 +1671,9 @@ export function SidePanel({ sessionId, sessionPath, activeTab, onTabChange, widt
     }
 
     return (
-    panePreviewId && panePreviewFile ? (
+    paneTab === 'activity' ? (
+      <ActivityPanel key={sessionId} sessionId={sessionId} onOpenChild={handleOpenActivityChild} />
+    ) : panePreviewId && panePreviewFile ? (
       <div className="min-h-0 flex-1 overflow-hidden"><PreviewPanel sessionId={sessionId} file={panePreviewFile} onClose={() => handleClosePreviewTab(panePreviewId)} /></div>
     ) : paneBrowserTabId ? (
       browserState && browserState.tabs.some((tab) => tab.tabId === paneBrowserTabId) ? (
@@ -1598,14 +1692,10 @@ export function SidePanel({ sessionId, sessionPath, activeTab, onTabChange, widt
       ) : (
         <div className="flex flex-1 items-center justify-center text-xs text-muted-foreground">浏览器标签已关闭</div>
       )
-    ) : paneTab === 'chat' ? (
-      sideChatConversationId ? (
-        <div className="min-h-0 flex-1 overflow-hidden">
-          <ChatView conversationId={sideChatConversationId} />
-        </div>
-      ) : (
-        <div className="flex-1 flex items-center justify-center text-muted-foreground text-xs">暂无问答会话</div>
-      )
+    ) : paneSideChatSessionId ? (
+      <div className="flex min-h-0 flex-1 flex-col overflow-hidden">
+        <SideChatView key={paneSideChatSessionId} sessionId={paneSideChatSessionId} />
+      </div>
     ) : paneExplorationBranch ? (
       <SideAgentSessionContent contentKey={`exploration:${paneExplorationBranch.sessionId}`}>
         <AgentView sessionId={paneExplorationBranch.sessionId} embedded />
@@ -1793,6 +1883,7 @@ export function SidePanel({ sessionId, sessionPath, activeTab, onTabChange, widt
             onOpenBrowser={() => void handleOpenBrowserTab()}
             onAddTabMenuOpenChange={setIsAddTabMenuOpen}
             onOpenFile={() => handleWorkspaceTabChange('files')}
+            onOpenChat={() => void handleOpenChatTab()}
             onOpenTerminal={handleOpenTerminal}
             onOpenWorkspaceComponent={(component) => {
               if (!isWorkspaceComponentEnabled(component)) return

@@ -12,6 +12,7 @@ import {
 } from '@proma/shared'
 import type { PermissionResult, CanUseToolOptions } from '../agent-permission-service'
 import { AgentRuntimeClient } from '../agent-runtime-client'
+import { recordAgentSessionDiagnostics } from '../agent-context-diagnostics-registry'
 import type { PiAgentQueryOptions } from './pi-agent-adapter'
 
 type PendingQuery = {
@@ -49,6 +50,7 @@ type AsyncEventQueue<T> = {
  */
 export class PiUtilityAdapter {
   private readonly pendingQueries = new Map<string, PendingQuery>()
+  private readonly latestQueryBySession = new Map<string, string>()
   private readonly capabilityAbortControllers = new Map<string, CapabilityRequest>()
 
   async *query(input: PiAgentQueryOptions): AsyncIterable<SDKMessage> {
@@ -65,6 +67,7 @@ export class PiUtilityAdapter {
       runtimeFailed: false,
     }
     this.pendingQueries.set(queryId, pending)
+    this.latestQueryBySession.set(input.sessionId, queryId)
     client.setRequestHandler((request) => this.handleRuntimeRequest(request))
     const unsubscribe = client.onEvent((event) => this.handleRuntimeEvent(event))
 
@@ -88,6 +91,9 @@ export class PiUtilityAdapter {
       pending.ended = true
       unsubscribe()
       this.pendingQueries.delete(queryId)
+      if (this.latestQueryBySession.get(input.sessionId) === queryId) {
+        this.latestQueryBySession.delete(input.sessionId)
+      }
       if (pending.accepted && !pending.runtimeFailed) {
         await client.call(
           AGENT_RUNTIME_METHODS.QUERY_ABORT,
@@ -177,6 +183,7 @@ export class PiUtilityAdapter {
       void pending.client.stop()
     }
     this.pendingQueries.clear()
+    this.latestQueryBySession.clear()
     for (const { controller } of this.capabilityAbortControllers.values()) controller.abort()
     this.capabilityAbortControllers.clear()
   }
@@ -271,19 +278,22 @@ export class PiUtilityAdapter {
       ?? (typeof payload?.queryId === 'string' ? payload.queryId : undefined)
     if (!queryId) return
     const pending = this.pendingQueries.get(queryId)
-    if (!pending) return
+    if (!pending || pending.ended || pending.runtimeFailed) return
+    if (event.sessionId !== undefined && event.sessionId !== pending.sessionId) return
 
     if (event.method === AGENT_RUNTIME_METHODS.EVENT_QUERY) {
       const message = payload?.message
       if (message && typeof message === 'object') pending.queue.push(message as SDKMessage)
       return
     }
-    if (event.method === AGENT_RUNTIME_METHODS.EVENT_QUERY_END) {
-      pending.queue.end()
-      return
-    }
-    if (event.method === AGENT_RUNTIME_METHODS.EVENT_QUERY_ERROR) {
-      pending.queue.fail(toRuntimeError(payload?.error))
+    if (event.method === AGENT_RUNTIME_METHODS.EVENT_QUERY_END || event.method === AGENT_RUNTIME_METHODS.EVENT_QUERY_ERROR) {
+      pending.ended = true
+      // 旧 query 可自行结束，但不能覆盖同一 session 后启动请求的诊断。
+      if (this.latestQueryBySession.get(pending.sessionId) === queryId) {
+        recordAgentSessionDiagnostics(pending.sessionId, payload?.diagnostics)
+      }
+      if (event.method === AGENT_RUNTIME_METHODS.EVENT_QUERY_END) pending.queue.end()
+      else pending.queue.fail(toRuntimeError(payload?.error))
       return
     }
     if (event.method !== AGENT_RUNTIME_METHODS.EVENT_QUERY_CALLBACK) return

@@ -482,6 +482,23 @@ export interface TypedError {
   originalError?: string
 }
 
+/** 本轮 Pi 运行结束时的只读诊断快照；仅驻留内存，不包含消息或工具内容。 */
+export interface AgentSessionDiagnostics {
+  model?: string
+  contextWindow?: number
+  assistantTurnCount: number
+  toolCallCount: number
+  toolErrorCount: number
+  compactionCount: number
+  compactionFailureCount: number
+  usage: {
+    inputTokens: number
+    outputTokens: number
+    cacheReadInputTokens: number
+    cacheCreationInputTokens: number
+  }
+}
+
 /** Agent 事件 Usage 信息 */
 export interface AgentEventUsage {
   inputTokens?: number
@@ -648,6 +665,8 @@ export type PromaEvent =
   | { type: 'delegation_blocked'; delegationId: string; blockedEvent: unknown }
   // 自动任务会话被用户接管（毕业）
   | { type: 'automation_graduated' }
+  // 独立主会话交接：target 会话已创建/启动，source 原会话据此显示交接状态。
+  | { type: 'session_handoff'; handoffId: string; sourceSessionId: string; targetSessionId: string; title: string; status: AgentSessionHandoffStatus; error?: string; session?: AgentSessionMeta }
 
 /** 外部入口触发 Agent 运行的来源 */
 export type AgentExternalRunSource = 'feishu' | 'dingtalk' | 'wechat' | 'slack' | 'bridge' | 'delegation'
@@ -778,6 +797,8 @@ export interface AgentSessionMeta {
    * 尚未发送首条消息的临时输入会话。该标记须持久化，避免应用重启后在侧栏中冒出空会话。
    */
   isDraft?: boolean
+  /** 应用级侧边聊天：常驻右侧面板，永不出现在左侧会话列表。 */
+  isSideChat?: boolean
   /** 附加的外部目录路径列表（绝对路径，作为 SDK additionalDirectories 传递） */
   attachedDirectories?: string[]
   /** 附加的外部文件路径列表（绝对路径，发送时以父目录作为 SDK additionalDirectories） */
@@ -821,17 +842,65 @@ export interface AgentSessionMeta {
   delegationDepth?: number
   /** 委派目标摘要，便于 UI 展示和追溯 */
   delegationGoal?: string
+  /**
+   * 独立主会话交接来源：该会话由用户在来源会话中明确要求“新会话继续做”后创建。
+   * 这不是委派父子关系，不参与协作树、等待屏障或子会话并发限制。
+   */
+  handoffFromSessionId?: string
+  /** 独立会话交接记录 ID；用于幂等、追溯和状态显示。 */
+  handoffId?: string
+  /** 交接状态；来源会话的目标与交接创建的新会话各自持有自己的状态。 */
+  handoffStatus?: AgentSessionHandoffStatus
+  /** 来源会话交接到的目标独立会话 ID。 */
+  handoffTargetSessionId?: string
+  /** 交接任务目标摘要，便于侧栏和来源会话追溯。 */
+  handoffGoal?: string
+  /** 交接文档在目标会话工作台中的绝对路径。 */
+  handoffDocumentPath?: string
+  /** 目标会话是否已尝试过启动首轮交接任务；用于区分“仅创建”和“启动超时”。 */
+  handoffStartAttempted?: boolean
   /** 创建时间戳 */
   createdAt: number
   /** 更新时间戳 */
   updatedAt: number
 }
 
+/** 独立主会话交接状态；created 表示已创建但未启动，running 表示交接任务已启动。 */
+export type AgentSessionHandoffStatus = 'created' | 'running' | 'completed' | 'failed'
+
 /** Agent 委派子会话的任务角色 */
 export type AgentDelegationRole = 'explore' | 'research' | 'implement' | 'review' | 'custom'
 
 /** Agent 委派子会话的运行状态（interrupted：应用退出时仍在运行，重启后无法续跑） */
 export type AgentDelegationStatus = 'running' | 'completed' | 'failed' | 'cancelled' | 'interrupted'
+
+/** 手动创建协作子会话的输入（渲染层经 IPC 调用，与 delegate_agent 工具语义对齐） */
+export interface CreateManualDelegationInput {
+  /** 父 Agent 会话 ID；子会话将依附该会话 */
+  parentSessionId: string
+  /** 子会话首轮任务说明（必填，作为子会话的首条 user 消息） */
+  task: string
+  /** 子会话标题；未传时由任务说明生成 */
+  title?: string
+  /** 渠道 ID；未传时继承父会话渠道 */
+  channelId?: string
+  /** 目标模型 ID；未传时继承父会话模型 */
+  modelId?: string
+  /** 子会话思考强度；未传时保持新会话默认值 */
+  thinkingLevel?: AgentThinkingLevel
+  /** 权限模式；支持 'bypassPermissions' | 'plan'，未传时按手动委派默认处理 */
+  permissionMode?: PromaPermissionMode
+  /** 子任务角色；未传时为 'custom' */
+  role?: AgentDelegationRole
+}
+
+/** 手动创建协作子会话的返回值 */
+export interface CreateManualDelegationResult {
+  /** 新建委派的 ID（与子会话 sourceDelegationId 一致） */
+  delegationId: string
+  /** 新建子会话的 ID */
+  childSessionId: string
+}
 
 /**
  * Agent 持久化消息
@@ -994,11 +1063,12 @@ export interface McpServerEntry {
   oauth?: McpOAuthConfiguration
   /** 是否为内置 MCP（不可删除，仅可配置 env） */
   isBuiltin?: boolean
-  /** 最后一次测试结果 */
+  /** 最后一次测试结果；诊断字段由主进程生成，且不包含凭据或服务端原始响应。 */
   lastTestResult?: {
     success: boolean
     message: string
     timestamp: number
+    diagnostic?: import('../utils/mcp-health').McpHealthDiagnostic
   }
 }
 
@@ -1036,6 +1106,7 @@ export interface McpConnectionMutationResult {
   verification: {
     success: boolean
     message: string
+    diagnostic?: import('../utils/mcp-health').McpHealthDiagnostic
   }
 }
 
@@ -1262,6 +1333,7 @@ export interface WorkspaceCapabilities {
     lastTestResult?: {
       success: boolean
       timestamp: number
+      diagnostic?: import('../utils/mcp-health').McpHealthDiagnostic
     }
   }>
   builtinMcpServers: BuiltinMcpServerSummary[]
@@ -1309,6 +1381,8 @@ export interface AgentSendInput {
   retryOfErrorUuid?: string
   /** 触发来源：用户手动、定时任务、父 Agent 委派或外部 Bridge（用于权限与 UI 区分）。 */
   triggeredBy?: 'user' | 'automation' | 'delegation' | 'external'
+  /** 侧边聊天桥接任务身份，仅由主进程内部传递，不能由 renderer 伪造关联完成事件。 */
+  bridgeTaskId?: string
   /** 定时任务执行上下文（注入到系统提示词，用户不可见） */
   automationContext?: string
 }
@@ -1808,10 +1882,20 @@ export const AGENT_IPC_CHANNELS = {
   COUNT_ARCHIVED_SESSIONS: 'agent:count-archived-sessions',
   /** 创建会话 */
   CREATE_SESSION: 'agent:create-session',
+  /** 在父会话下手动创建协作子会话（消息右键菜单入口） */
+  CREATE_DELEGATION: 'agent:create-delegation',
   /** 获取当前主进程仍在执行的 Agent 会话快照 */
   ACTIVE_SESSIONS_SNAPSHOT: 'agent:active-sessions-snapshot',
+  /** 获取会话最近一轮运行结束后的内存诊断快照。 */
+  GET_CONTEXT_DIAGNOSTICS: 'agent:get-context-diagnostics',
   /** 获取指定会话中仍由主进程持有的 deferred queue 快照。 */
   GET_QUEUED_MESSAGES: 'agent:get-queued-messages',
+  /** 列出侧边聊天桥接任务。 */
+  BRIDGE_LIST: 'agent-bridge:list',
+  /** 从侧边聊天提交任务到 Agent 主会话。 */
+  BRIDGE_SUBMIT: 'agent-bridge:submit',
+  /** 重试失败的侧边聊天桥接任务。 */
+  BRIDGE_RETRY: 'agent-bridge:retry',
   /** 获取会话 SDKMessage（Phase 4 新格式） */
   GET_SDK_MESSAGES: 'agent:get-sdk-messages',
   /** 更新会话标题 */

@@ -6,6 +6,8 @@
  */
 
 import * as React from 'react'
+import { focusEmbeddedAgentInput } from '@/components/agent/focus-agent-input'
+import { sideChatModeMapAtom } from '@/atoms/side-chat-atoms'
 import { ChevronRight, Code2, Copy, Check, Eye, FolderOpen, List, Pencil, RotateCw, Save, WrapText, X } from 'lucide-react'
 import { atom, useAtom, useAtomValue, useSetAtom } from 'jotai'
 import DOMPurify from 'dompurify'
@@ -18,6 +20,9 @@ import {
   agentDiffViewModeAtom,
   agentDiffRefreshVersionAtom,
   agentSidePanelOpenAtomFamily,
+  agentSideChatMapAtom,
+  addSideChatSession,
+  getSideChatSidePanelTab,
 } from '@/atoms/agent-atoms'
 import { resolvedThemeAtom } from '@/atoms/theme'
 import {
@@ -28,7 +33,6 @@ import {
   quotedSelectionMapAtom,
 } from '@/atoms/preview-atoms'
 import {
-  agentSideChatMapAtom,
   conversationsAtom,
   conversationDraftsAtom,
   conversationQuotedSelectionMapAtom,
@@ -54,7 +58,7 @@ import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip
 import { PIERRE_FILE_CSS } from '@/components/agent/tool-result-renderers/pierre-styles'
 import { SelectionActionPopover } from '@/components/selection/SelectionActionPopover'
 import { focusChatInput } from '@/components/chat/focus-chat-input'
-import { getOrCreateSideChat } from '@/lib/side-chat'
+import { createSideChatAgentSession } from '@/lib/side-chat'
 import { insertAgentInputQuote } from '@/lib/agent-input-quote'
 import { SELECTION_ACTION_POPOVER_SELECTOR } from '@/lib/quoted-selection'
 import { copyTextToClipboard } from '@/lib/clipboard'
@@ -411,6 +415,7 @@ export function DiffTabContent({ filePath, dirPath, sessionId, gitRoot, previewO
   const selectedChatModel = useAtomValue(selectedModelAtom)
   const conversations = useAtomValue(conversationsAtom)
   const sideChatMap = useAtomValue(agentSideChatMapAtom)
+  const sideChatModes = useAtomValue(sideChatModeMapAtom)
   const setConversations = useSetAtom(conversationsAtom)
   const setConversationDrafts = useSetAtom(conversationDraftsAtom)
   const setChatQuotedSelectionMap = useSetAtom(conversationQuotedSelectionMapAtom)
@@ -1477,54 +1482,51 @@ export function DiffTabContent({ filePath, dirPath, sessionId, gitRoot, previewO
       sourceLabel: previewSelection.filePath,
       capturedAt: Date.now(),
     }
-    const activeConversationId = sideChatMap.get(sessionId) ?? null
-    // 右侧已绑定有效 Chat 时始终复用，避免因激活 Tab 状态短暂不同步而重复创建会话。
-    if (activeConversationId) {
-      setChatQuotedSelectionMap((previous) => new Map(previous).set(activeConversationId, quote))
+    // 复用本会话最后打开的那个侧边聊天，避免同一份选区被拆到多条会话里。
+    const openSideChats = sideChatMap.get(sessionId) ?? []
+    const activeSideChatId = openSideChats.length > 0 ? openSideChats[openSideChats.length - 1] : null
+    if (activeSideChatId) {
+      const modeState = sideChatModes.get(activeSideChatId)
+      const chatId = modeState?.mode === 'chat' ? modeState.conversationId : undefined
+      if (chatId) setChatQuotedSelectionMap((previous) => new Map(previous).set(chatId, quote))
+      else setQuotedSelectionMap((previous) => new Map(previous).set(activeSideChatId, quote))
       setSidePanelOpen(true)
-      setSidePanelTabMap((previous) => new Map(previous).set(sessionId, 'chat'))
+      setSidePanelTabMap((previous) => new Map(previous).set(sessionId, getSideChatSidePanelTab(activeSideChatId)))
       window.getSelection()?.removeAllRanges()
       clearPreviewSelection()
-      focusChatInput(activeConversationId)
+      if (chatId) focusChatInput(chatId)
+      else focusEmbeddedAgentInput(activeSideChatId)
       return
     }
 
     openSelectionChatPendingRef.current = true
     try {
-      const conversation = await getOrCreateSideChat(sessionId, () => window.electronAPI.createConversation(
-        '预览选区问答',
-        selectedChatModel?.modelId,
-        selectedChatModel?.channelId,
-      ))
-      setConversations((prev) => prev.some((item) => item.id === conversation.id) ? prev : [conversation, ...prev])
-      setConversationDrafts((prev) => new Map(prev).set(conversation.id, '我的问题：'))
-      setSideChatMap((prev) => new Map(prev).set(sessionId, conversation.id))
+      const sideChatSession = await createSideChatAgentSession(sessionId)
+      setSideChatMap((prev) => addSideChatSession(prev, sessionId, sideChatSession.id))
       setSidePanelOpen(true)
-      setSidePanelTabMap((prev) => new Map(prev).set(sessionId, 'chat'))
-      setChatQuotedSelectionMap((previous) => new Map(previous).set(conversation.id, quote))
+      setSidePanelTabMap((prev) => new Map(prev).set(sessionId, getSideChatSidePanelTab(sideChatSession.id)))
+      setQuotedSelectionMap((previous) => new Map(previous).set(sideChatSession.id, quote))
       window.getSelection()?.removeAllRanges()
       clearPreviewSelection()
-      focusChatInput(conversation.id)
+      focusEmbeddedAgentInput(sideChatSession.id)
     } catch (error) {
-      console.error('[DiffTabContent] 打开预览选区聊天标签失败:', error)
-      toast.error('打开右侧问答失败')
+      console.error('[DiffTabContent] 打开侧边聊天失败:', error)
+      toast.error('打开侧边聊天失败')
     } finally {
       openSelectionChatPendingRef.current = false
     }
   }, [
     clearPreviewSelection,
-    conversations,
+    focusAgentSessionInput,
     previewSelection,
-    selectedChatModel,
     sessionId,
-    setConversationDrafts,
-    setConversations,
-    setChatQuotedSelectionMap,
     setQuotedSelectionMap,
     setSideChatMap,
     setSidePanelOpen,
     setSidePanelTabMap,
     sideChatMap,
+    sideChatModes,
+    setChatQuotedSelectionMap,
   ])
 
   // persistRef 始终持有最新 persistMarkdownDraft，供 setTimeout / unmount cleanup 调用。

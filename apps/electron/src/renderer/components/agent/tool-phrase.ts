@@ -158,6 +158,11 @@ export function getToolPhrase(toolName: string, input: Record<string, unknown>):
       return basePhrase
     }
 
+    case 'SessionHandoff': {
+      const goal = typeof input.goal === 'string' ? input.goal : ''
+      return phrase(goal ? `交接到独立会话：${truncate(goal, 60)}` : '交接独立会话')
+    }
+
     case 'Bash': {
       const cmd = input.command
       const intent = getExplicitToolIntent(toolName, input)

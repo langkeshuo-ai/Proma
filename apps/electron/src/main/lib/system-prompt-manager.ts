@@ -6,8 +6,9 @@
  */
 
 import { randomUUID } from 'node:crypto'
-import { readFileSync, writeFileSync, existsSync } from 'node:fs'
+import { existsSync } from 'node:fs'
 import { getSystemPromptsPath } from './config-paths'
+import { readJsonFileSafe, writeJsonFileAtomic } from './safe-file'
 import {
   BUILTIN_DEFAULT_ID,
   BUILTIN_DEFAULT_PROMPT,
@@ -37,8 +38,8 @@ function readConfig(): SystemPromptConfig {
   }
 
   try {
-    const raw = readFileSync(filePath, 'utf-8')
-    const data = JSON.parse(raw) as SystemPromptConfig
+    const data = readJsonFileSafe<SystemPromptConfig>(filePath)
+    if (!data || !Array.isArray(data.prompts)) return getDefaultConfig()
 
     // 确保内置提示词始终存在，且内容与源码保持同步
     const builtinIndex = data.prompts.findIndex((p) => p.id === BUILTIN_DEFAULT_ID)
@@ -50,7 +51,10 @@ function readConfig(): SystemPromptConfig {
     }
 
     return {
-      prompts: data.prompts,
+      prompts: data.prompts.map((prompt) => ({
+        ...prompt,
+        group: typeof prompt.group === 'string' && prompt.group.trim() ? prompt.group.trim() : undefined,
+      })),
       defaultPromptId: data.defaultPromptId,
       appendDateTimeAndUserName: data.appendDateTimeAndUserName ?? true,
     }
@@ -65,7 +69,7 @@ function writeConfig(config: SystemPromptConfig): void {
   const filePath = getSystemPromptsPath()
 
   try {
-    writeFileSync(filePath, JSON.stringify(config, null, 2), 'utf-8')
+    writeJsonFileAtomic(filePath, config)
   } catch (error) {
     console.error('[系统提示词] 写入配置失败:', error)
     throw new Error('写入系统提示词配置失败')
@@ -93,6 +97,7 @@ export function createSystemPrompt(input: SystemPromptCreateInput): SystemPrompt
     isBuiltin: false,
     createdAt: now,
     updatedAt: now,
+    group: input.group?.trim() || undefined,
   }
 
   config.prompts.push(prompt)
@@ -121,6 +126,7 @@ export function updateSystemPrompt(id: string, input: SystemPromptUpdateInput): 
 
   if (input.name !== undefined) prompt.name = input.name
   if (input.content !== undefined) prompt.content = input.content
+  if (input.group !== undefined) prompt.group = input.group.trim() || undefined
   prompt.updatedAt = Date.now()
 
   writeConfig(config)

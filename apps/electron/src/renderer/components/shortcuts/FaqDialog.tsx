@@ -2,7 +2,7 @@
  * FaqDialog - 全局 FAQ 弹窗。
  *
  * 左侧显示主题目录（可点击跳转），右侧按主题展示全部常见问题。
- * 数据与 Onboarding FAQ 页共用（faq-content.ts）。
+ * 数据按主题分组，存放于 faq-content.ts。
  */
 
 import * as React from 'react'
@@ -10,7 +10,7 @@ import { useAtomValue, useSetAtom } from 'jotai'
 import * as DialogPrimitive from '@radix-ui/react-dialog'
 import { HelpCircle, X } from 'lucide-react'
 import { faqDialogOpenAtom } from '@/atoms/faq-dialog'
-import { FAQ_GROUPS } from '@/components/onboarding/faq-content'
+import { FAQ_GROUPS } from '@/components/shortcuts/faq-content'
 import { iconButtonNoRingFocusClass } from '@/components/ui/icon-button-styles'
 import { cn } from '@/lib/utils'
 

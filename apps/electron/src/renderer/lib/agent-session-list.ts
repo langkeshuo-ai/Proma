@@ -214,35 +214,39 @@ export function isDelegationObservationVisible(
   split: { leftTab: string; rightTab: string } | null,
 ): boolean {
   if (!sidePanelOpen) return false
+  const isDelegationTab = (tab: string | undefined): boolean => Boolean(tab && (tab === 'delegation' || tab.startsWith('delegation:')))
   return split
-    ? split.leftTab === 'delegation' || split.rightTab === 'delegation'
-    : activeSidePanelTab === 'delegation'
+    ? isDelegationTab(split.leftTab) || isDelegationTab(split.rightTab)
+    : isDelegationTab(activeSidePanelTab)
 }
 
-/** Replace the delegated child shown in one parent's single observation slot. */
+/** Add a delegated child to one parent's right workspace tabs. */
 export function selectDelegatedSession(
-  selections: Map<string, string>,
+  selections: Map<string, string[]>,
   parentSessionId: string,
   childSessionId: string,
-): Map<string, string> {
-  if (selections.get(parentSessionId) === childSessionId) return selections
+): Map<string, string[]> {
+  const current = selections.get(parentSessionId) ?? []
+  if (current.includes(childSessionId)) return selections
   const next = new Map(selections)
-  next.set(parentSessionId, childSessionId)
+  next.set(parentSessionId, [...current, childSessionId])
   return next
 }
 
-/** Remove a deleted parent or child from the delegated-session observation slots. */
+/** Remove a deleted parent or child from the delegated-session tabs. */
 export function removeDelegatedSessionSelection(
-  selections: Map<string, string>,
+  selections: Map<string, string[]>,
   sessionId: string,
-): Map<string, string> {
+): Map<string, string[]> {
   let changed = false
   const next = new Map(selections)
   if (next.delete(sessionId)) changed = true
-  for (const [parentSessionId, childSessionId] of next) {
-    if (childSessionId !== sessionId) continue
-    next.delete(parentSessionId)
+  for (const [parentSessionId, childSessionIds] of next) {
+    const remaining = childSessionIds.filter((childSessionId) => childSessionId !== sessionId)
+    if (remaining.length === childSessionIds.length) continue
     changed = true
+    if (remaining.length > 0) next.set(parentSessionId, remaining)
+    else next.delete(parentSessionId)
   }
   return changed ? next : selections
 }

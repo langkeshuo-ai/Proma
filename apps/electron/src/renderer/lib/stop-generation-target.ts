@@ -46,7 +46,8 @@ export function resolveStopGenerationTarget(
   if (!activeTab) return null
 
   if (activeTab.type === 'agent') {
-    const delegatedChildSessionId = activeAgentSidePanelTab === 'delegation'
+      const delegatedChildSessionId = typeof activeAgentSidePanelTab === 'string'
+      && activeAgentSidePanelTab.startsWith('delegation:')
       && activeDelegation?.type === 'agent'
       ? activeDelegation.sessionId
       : null

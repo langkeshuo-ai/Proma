@@ -11,14 +11,18 @@
  */
 
 import { readFileSync, writeFileSync, unlinkSync, existsSync, rmSync, statSync } from 'node:fs'
-import { extname, basename, join, isAbsolute, normalize } from 'node:path'
+import { extname, basename, isAbsolute, normalize } from 'node:path'
 import { randomUUID } from 'node:crypto'
 import { dialog, BrowserWindow } from 'electron'
 import {
+  getAttachmentsDir,
   getConfigDir,
   getConversationAttachmentsDir,
+  isPathInsideRoot,
   resolveAttachmentPath,
+  resolveInsideRoot,
 } from './config-paths'
+import { assertSafeConversationId, safeAttachmentExtension } from './ipc-input-guards'
 import type {
   FileAttachment,
   AttachmentSaveInput,
@@ -135,7 +139,9 @@ export function getMimeType(ext: string): string {
  * @returns 保存结果，包含附件元信息
  */
 export function saveAttachment(input: AttachmentSaveInput): AttachmentSaveResult {
-  const { conversationId, filename, mediaType, data } = input
+  const { filename, mediaType, data } = input
+  // 会话 ID 直接参与目录拼接，必须先校验，避免 `../` 在附件根目录之外建目录
+  const conversationId = assertSafeConversationId(input.conversationId)
 
   // 防御性检查：base64 数据量不应超过 100MB 限制
   // base64 字符串长度 × 0.75 ≈ 原始字节数
@@ -143,15 +149,15 @@ export function saveAttachment(input: AttachmentSaveInput): AttachmentSaveResult
     throw new Error(`文件 ${filename} 超过 100MB 大小限制，无法保存`)
   }
 
-  // 确保目录存在
+  // 确保目录存在（config-paths 内部已限制在附件根目录内）
   const dir = getConversationAttachmentsDir(conversationId)
 
-  // 生成唯一文件名
-  const ext = extname(filename) || '.bin'
+  // 生成唯一文件名：只保留安全白名单内的扩展名
+  const ext = safeAttachmentExtension(filename)
   const id = randomUUID()
   const storedFilename = `${id}${ext}`
   const localPath = `${conversationId}/${storedFilename}`
-  const fullPath = join(dir, storedFilename)
+  const fullPath = resolveInsideRoot(dir, storedFilename)
 
   // base64 解码并写入
   const buffer = Buffer.from(data, 'base64')
@@ -183,14 +189,13 @@ export function readAttachmentAsBase64(localPath: string): string {
   let fullPath: string
 
   if (isAbsolute(localPath)) {
-    // 绝对路径：验证在 ~/.proma/ 目录下，防止路径穿越
-    const configDir = getConfigDir()
-    const normalized = normalize(localPath)
-    if (!normalized.startsWith(configDir)) {
+    // 绝对路径：用 relative 边界判断，避免同前缀兄弟目录（~/.proma-dev-evil）绕过
+    if (!isPathInsideRoot(getConfigDir(), localPath)) {
       throw new Error(`附件路径不在安全目录内: ${localPath}`)
     }
-    fullPath = normalized
+    fullPath = normalize(localPath)
   } else {
+    // 相对路径：由 config-paths 保证落在附件根目录内，`..` 会被拒绝
     fullPath = resolveAttachmentPath(localPath)
   }
 
@@ -228,7 +233,8 @@ export function deleteAttachment(localPath: string): void {
  * @param conversationId 对话 ID
  */
 export function deleteConversationAttachments(conversationId: string): void {
-  const dir = join(resolveAttachmentPath(''), conversationId)
+  // 递归删除前同样约束在附件根目录内，避免 `../` 删除任意目录
+  const dir = resolveInsideRoot(getAttachmentsDir(), assertSafeConversationId(conversationId))
 
   if (existsSync(dir)) {
     try {
@@ -345,31 +351,11 @@ export async function openFileDialog(): Promise<FileDialogResult> {
  */
 export async function openFileOrFolderDialog(): Promise<FileOrFolderDialogResult> {
   const parentWindow = BrowserWindow.getFocusedWindow()
-  let dialogOptions: Electron.OpenDialogOptions
-
-  if (process.platform === 'win32' || process.platform === 'linux') {
-    const choiceOptions: Electron.MessageBoxOptions = {
-      type: 'question',
-      title: '附加文件或文件夹',
-      message: '请选择要附加的内容类型',
-      buttons: ['文件', '文件夹', '取消'],
-      defaultId: 0,
-      cancelId: 2,
-      noLink: true,
-    }
-    const choice = parentWindow
-      ? await dialog.showMessageBox(parentWindow, choiceOptions)
-      : await dialog.showMessageBox(choiceOptions)
-    if (choice.response === 2) return { files: [], directories: [] }
-
-    dialogOptions = choice.response === 0
-      ? { properties: ['openFile', 'multiSelections'], filters: FILE_FILTERS, title: '附加文件' }
-      : { properties: ['openDirectory', 'multiSelections'], title: '附加文件夹' }
-  } else {
-    dialogOptions = {
-      properties: ['openFile', 'openDirectory', 'multiSelections'],
-      title: '附加文件或文件夹',
-    }
+  const dialogOptions: Electron.OpenDialogOptions = {
+    // 让系统资源管理器直接决定用户选中的对象类型，避免先弹一次“文件/文件夹”选择框。
+    properties: ['openFile', 'openDirectory', 'multiSelections'],
+    filters: FILE_FILTERS,
+    title: '附加文件或文件夹',
   }
 
   const result = parentWindow

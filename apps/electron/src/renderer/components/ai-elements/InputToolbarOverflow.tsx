@@ -86,12 +86,13 @@ export function InputToolbarOverflow({
   // 监听主行内每个 item 的实际宽度（覆盖 ModelSelector 等动态宽度场景）
   // 注意：依赖列表为空——每次 render 后由下方的 ref 注册 + 这里读取实现自动测量
   const readWidths = React.useCallback((): void => {
+    if (!containerRef.current?.getClientRects().length) return
     setItemWidths((prev) => {
       const next: Record<string, number> = { ...prev }
       let changed = false
       for (const [key, el] of itemRefs.current.entries()) {
+        // 可选徽标可以不渲染；零宽度仍是有效测量。
         const w = el.getBoundingClientRect().width
-        if (w <= 0) continue
         if (next[key] === undefined || Math.abs(next[key]! - w) > 0.5) {
           next[key] = w
           changed = true
@@ -162,7 +163,7 @@ export function InputToolbarOverflow({
   return (
     <div
       className={cn(
-        'flex items-center justify-between px-2 py-1 h-[48px] gap-4',
+        'flex items-center justify-between px-2 py-1 h-[48px] gap-1.5',
         className
       )}
     >
@@ -212,7 +213,15 @@ export function InputToolbarOverflow({
           </Popover>
         )}
       </div>
-      {trailing && <div className="flex items-center gap-1.5 shrink-0">{trailing}</div>}
+      {trailing && (
+        <div
+          data-input-toolbar-fixed=""
+          className="flex min-w-0 items-center gap-1.5 [&_.model-selector-trigger]:w-48"
+          style={{ maxWidth: items.length ? `calc(100% - ${moreButtonPx + gapPx}px)` : undefined }}
+        >
+          {trailing}
+        </div>
+      )}
     </div>
   )
 }

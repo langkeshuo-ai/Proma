@@ -1,25 +1,17 @@
-/**
- * useSyncActiveTabSideEffects — 将"新激活标签"的副作用同步到全局原子
- *
- * 标签页切换/关闭时，需要把 appMode、currentConversationId、
- * currentAgentSessionId、currentAgentWorkspaceId、unviewedCompletedSessionIds
- * 等全局状态同步到新激活的标签。该逻辑原本在 TabBar.handleClose 和
- * GlobalShortcuts.handleCloseTab 中各写一份，此 hook 统一封装，避免
- * 两处出现细节漂移（历史上 GlobalShortcuts 曾漏掉清除 unviewedCompleted
- * 与该条分支对齐）。
- */
-
+/** 将主区标签的导航状态同步到 Agent；旧 Chat 只触发回退，不读取聊天记录。 */
 import { useCallback } from 'react'
-import { useAtomValue, useSetAtom } from 'jotai'
+import { useSetAtom, useStore } from 'jotai'
 import { appModeAtom } from '@/atoms/app-mode'
 import { currentConversationIdAtom } from '@/atoms/chat-atoms'
 import {
-  agentSessionsAtom,
+  agentSessionMetaAtomFamily,
   currentAgentSessionIdAtom,
   currentAgentWorkspaceIdAtom,
   unviewedCompletedSessionIdsAtom,
 } from '@/atoms/agent-atoms'
+import { activeTabIdAtom, tabsAtom } from '@/atoms/tab-atoms'
 import type { TabItem } from '@/atoms/tab-atoms'
+import { getAgentFallbackTab } from '@/lib/main-area-navigation'
 
 export type SyncActiveTabSideEffects = (newActiveTab: TabItem | null) => void
 
@@ -29,54 +21,28 @@ export function useSyncActiveTabSideEffects(): SyncActiveTabSideEffects {
   const setCurrentAgentSessionId = useSetAtom(currentAgentSessionIdAtom)
   const setCurrentAgentWorkspaceId = useSetAtom(currentAgentWorkspaceIdAtom)
   const setUnviewedCompleted = useSetAtom(unviewedCompletedSessionIdsAtom)
-  const agentSessions = useAtomValue(agentSessionsAtom)
+  const store = useStore()
 
-  return useCallback<SyncActiveTabSideEffects>(
-    (newActiveTab) => {
-      if (!newActiveTab) {
-        // 所有标签都已关闭
-        setCurrentConversationId(null)
-        setCurrentAgentSessionId(null)
-        return
-      }
+  return useCallback<SyncActiveTabSideEffects>((newActiveTab) => {
+    const target = newActiveTab?.type === 'chat'
+      ? getAgentFallbackTab(store.get(tabsAtom), store.get(currentAgentSessionIdAtom))
+      : newActiveTab
+    if (newActiveTab?.type === 'chat') store.set(activeTabIdAtom, target?.id ?? null)
+    setAppMode('agent')
+    setCurrentConversationId(null)
+    setCurrentAgentSessionId(target?.sessionId ?? null)
+    if (!target) return
 
-      if (newActiveTab.type === 'chat') {
-        setAppMode('chat')
-        setCurrentConversationId(newActiveTab.sessionId)
-        setCurrentAgentSessionId(null)
-        return
-      }
-
-
-      // Agent / 会话预览
-      setAppMode('agent')
-      setCurrentAgentSessionId(newActiveTab.sessionId)
-      setCurrentConversationId(null)
-
-      // 清除该会话的"已完成未查看"标记
-      setUnviewedCompleted((prev) => {
-        if (!prev.has(newActiveTab.sessionId)) return prev
-        const next = new Set(prev)
-        next.delete(newActiveTab.sessionId)
-        return next
-      })
-
-      // 同步 workspace
-      const session = agentSessions.find((s) => s.id === newActiveTab.sessionId)
-      if (session?.workspaceId) {
-        setCurrentAgentWorkspaceId(session.workspaceId)
-        window.electronAPI.updateSettings({
-          agentWorkspaceId: session.workspaceId,
-        }).catch(console.error)
-      }
-    },
-    [
-      setAppMode,
-      setCurrentConversationId,
-      setCurrentAgentSessionId,
-      setCurrentAgentWorkspaceId,
-      setUnviewedCompleted,
-      agentSessions,
-    ],
-  )
+    setUnviewedCompleted((prev) => {
+      if (!prev.has(target.sessionId)) return prev
+      const next = new Set(prev)
+      next.delete(target.sessionId)
+      return next
+    })
+    const session = store.get(agentSessionMetaAtomFamily(target.sessionId))
+    if (session?.workspaceId) {
+      setCurrentAgentWorkspaceId(session.workspaceId)
+      window.electronAPI.updateSettings({ agentWorkspaceId: session.workspaceId }).catch(console.error)
+    }
+  }, [setAppMode, setCurrentConversationId, setCurrentAgentSessionId, setCurrentAgentWorkspaceId, setUnviewedCompleted, store])
 }

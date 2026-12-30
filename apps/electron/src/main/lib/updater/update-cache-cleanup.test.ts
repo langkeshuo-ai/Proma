@@ -1,5 +1,6 @@
-import { afterEach, describe, expect, test } from 'bun:test'
-import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
+import { afterEach, describe, expect, spyOn, test } from 'bun:test'
+import * as fs from 'node:fs'
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { MAC_DIFFERENTIAL_CACHE_TTL_MS, createUpdateCacheCleanup, shouldDeferUpdateCacheCleanup } from './update-cache-cleanup'
@@ -97,10 +98,19 @@ describe('更新安装包缓存清理', () => {
 
   test('Given 缓存状态无法持久化 When 下载完成 Then 不抛错且保留可安装文件', () => {
     const fixture = createFixture()
-    const cleanup = createUpdateCacheCleanup({ ...fixture, stateFilePath: join('/dev/null', 'updater-cache-state.json') })
+    // 普通文件阻断父目录创建；故障路径始终留在本用例的临时根内。
+    const blockedParent = dirname(fixture.stateFilePath)
+    writeFileSync(blockedParent, 'blocked-parent')
+    const cleanup = createUpdateCacheCleanup(fixture)
 
     expect(cleanup.recordDownloadedUpdate('0.20.0', fixture.downloadedFile)).toBe(false)
-    expect(existsSync(fixture.downloadedFile)).toBe(true)
+    expect(readFileSync(fixture.downloadedFile, 'utf8')).toBe('installer')
+    expect(readFileSync(blockedParent, 'utf8')).toBe('blocked-parent')
+    expect(existsSync(fixture.stateFilePath)).toBe(false)
+
+    rmSync(blockedParent)
+    expect(cleanup.recordDownloadedUpdate('0.20.0', fixture.downloadedFile)).toBe(true)
+    expect(existsSync(fixture.stateFilePath)).toBe(true)
   })
 
   test('Given pending 含不受信任目录 When 清理 Then 保留状态并拒绝递归删除', () => {
@@ -121,15 +131,29 @@ describe('更新安装包缓存清理', () => {
   test('Given 删除被文件系统拒绝 When 清理 Then 保留状态供下次启动重试', () => {
     const fixture = createFixture()
     const cleanup = createUpdateCacheCleanup(fixture)
-    cleanup.recordDownloadedUpdate('0.20.0', fixture.downloadedFile)
-    chmodSync(fixture.pendingDirectory, 0o500)
+    expect(cleanup.recordDownloadedUpdate('0.20.0', fixture.downloadedFile)).toBe(true)
+    const savedState = readFileSync(fixture.stateFilePath, 'utf8')
+    const originalUnlink = fs.unlinkSync
+    const deniedUnlink = spyOn(fs, 'unlinkSync').mockImplementation((filePath) => {
+      if (filePath === fixture.downloadedFile) {
+        throw Object.assign(new Error('fixture unlink denied'), { code: 'EACCES' })
+      }
+      originalUnlink(filePath)
+    })
 
-    const result = cleanup.cleanupForRunningVersion('0.20.0')
+    try {
+      const result = cleanup.cleanupForRunningVersion('0.20.0')
 
-    chmodSync(fixture.pendingDirectory, 0o700)
-    expect(result.status).toBe('failed')
-    expect(existsSync(fixture.stateFilePath)).toBe(true)
-    expect(existsSync(fixture.downloadedFile)).toBe(true)
+      expect(result).toEqual({ status: 'failed', deletedCount: 0 })
+      expect(readFileSync(fixture.stateFilePath, 'utf8')).toBe(savedState)
+      expect(readFileSync(fixture.downloadedFile, 'utf8')).toBe('installer')
+    } finally {
+      deniedUnlink.mockRestore()
+    }
+
+    expect(cleanup.cleanupForRunningVersion('0.20.0')).toEqual({ status: 'cleaned', deletedCount: 1 })
+    expect(existsSync(fixture.stateFilePath)).toBe(false)
+    expect(existsSync(fixture.downloadedFile)).toBe(false)
   })
 
   test('Given macOS 差分缓存过期且有新待安装更新 When 后续启动 Then 回收差分缓存但保留新安装包', () => {

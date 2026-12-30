@@ -10,7 +10,7 @@ import { ArrowLeft, Loader2, CheckCircle2, XCircle, AlertCircle } from 'lucide-r
 import { toast } from 'sonner'
 import { Button } from '@/components/ui/button'
 import { cn } from '@/lib/utils'
-import type { McpOAuthConfiguration, McpServerEntry, McpTransportType, WorkspaceMcpConfig } from '@proma/shared'
+import type { McpHealthDiagnostic, McpOAuthConfiguration, McpServerEntry, McpTransportType, WorkspaceMcpConfig } from '@proma/shared'
 import {
   SettingsSection,
   SettingsCard,
@@ -80,7 +80,7 @@ function serializeKeyValueText(record: Record<string, string> | undefined, separ
 interface McpFormValues {
   transportType: McpTransportType
   enabled: boolean
-  testResult: { success: boolean; message: string; timestamp?: number } | null
+  testResult: { success: boolean; message: string; timestamp?: number; diagnostic?: McpHealthDiagnostic } | null
   isBuiltin: boolean
   /** OAuth 公开元数据不在此表单编辑，但保存其他字段时必须原样保留。 */
   oauth?: McpOAuthConfiguration
@@ -102,6 +102,7 @@ function buildEntryFromValues(values: McpFormValues, includeTestResult = false):
     ...(includeTestResult && values.testResult && {
       lastTestResult: {
         ...values.testResult,
+        message: values.testResult.diagnostic?.message ?? (values.testResult.success ? 'MCP 连接成功' : 'MCP 连接失败'),
         timestamp: values.testResult.timestamp ?? Date.now(),
       },
     }),
@@ -164,7 +165,7 @@ export function McpServerForm({ server, workspaceSlug, onSaved, onChanged, onCan
   // UI 状态
   const [saving, setSaving] = React.useState(false)
   const [testing, setTesting] = React.useState(false)
-  const [testResult, setTestResult] = React.useState<{ success: boolean; message: string; timestamp?: number } | null>(
+  const [testResult, setTestResult] = React.useState<{ success: boolean; message: string; timestamp?: number; diagnostic?: McpHealthDiagnostic } | null>(
     server?.entry.lastTestResult ?? null
   )
 
@@ -332,7 +333,8 @@ export function McpServerForm({ server, workspaceSlug, onSaved, onChanged, onCan
       setTestResult({
         success: result.success,
         message: result.message,
-        timestamp: Date.now(),
+        timestamp: result.diagnostic.timestamp,
+        diagnostic: result.diagnostic,
       })
     } catch (error) {
       setTestResult({
@@ -584,7 +586,12 @@ export function McpServerForm({ server, workspaceSlug, onSaved, onChanged, onCan
                   <div className="font-medium">
                     {testResult.success ? '测试成功' : '测试失败'}
                   </div>
-                  <div className="text-xs mt-0.5 opacity-90">{testResult.message}</div>
+                  <div className="text-xs mt-0.5 opacity-90">{testResult.diagnostic?.message ?? (testResult.success ? 'MCP 连接成功' : 'MCP 连接失败')}</div>
+                  {testResult.diagnostic && (
+                    <div className="mt-1 text-xs opacity-80">
+                      阶段：{testResult.diagnostic.stage} · {testResult.diagnostic.action}
+                    </div>
+                  )}
                 </div>
               </div>
             )}

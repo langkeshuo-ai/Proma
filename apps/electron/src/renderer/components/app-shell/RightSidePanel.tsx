@@ -21,6 +21,8 @@ import {
 } from '@/atoms/agent-atoms'
 import type { AgentSidePanelTab } from '@/atoms/agent-atoms'
 import { SidePanel } from '@/components/agent/SidePanel'
+import { hasSessionActivityAtomFamily, refreshActivityDelegationsAtomFamily } from '@/atoms/activity-atoms'
+import { shouldRevealActivityPanel } from '@/components/agent/activity-panel-data'
 import { browserFocusRequestMapAtom, browserPanelOpenMapAtom, browserStateMapAtom } from '@/atoms/browser-atoms'
 import { getPreviewFileId, previewFileMapAtom } from '@/atoms/preview-atoms'
 
@@ -32,6 +34,22 @@ export function RightSidePanel({ width }: { width?: number }): React.ReactElemen
   const setDiffPanelTabMap = useSetAtom(agentDiffPanelTabAtom)
   const setTerminalTabsMap = useSetAtom(agentTerminalTabsAtom)
   const setSidePanelOpen = useSetAtom(currentSessionSidePanelOpenAtom)
+  const sidePanelOpen = useAtomValue(currentSessionSidePanelOpenAtom)
+  const hasActivity = useAtomValue(hasSessionActivityAtomFamily(currentSessionId ?? ''))
+  const activitySeenRef = React.useRef(new Map<string, boolean>())
+  const refreshActivity = useSetAtom(refreshActivityDelegationsAtomFamily(currentSessionId ?? ''))
+  // 面板关闭时也补读，归档子代理可以触发首次活动揭示；不依赖流式 token。
+  React.useEffect(() => {
+    if (appMode !== 'agent' || !currentSessionId) return
+    const controller = new AbortController()
+    const refresh = (): void => { void refreshActivity(controller.signal) }
+    refresh()
+    window.addEventListener('focus', refresh)
+    return () => {
+      controller.abort()
+      window.removeEventListener('focus', refresh)
+    }
+  }, [appMode, currentSessionId, refreshActivity])
   const browserOpenMap = useAtomValue(browserPanelOpenMapAtom)
   const browserStateMap = useAtomValue(browserStateMapAtom)
   const browserFocusRequestMap = useAtomValue(browserFocusRequestMapAtom)
@@ -52,6 +70,16 @@ export function RightSidePanel({ width }: { width?: number }): React.ReactElemen
       return map
     })
   }, [currentSessionId, setDiffPanelTabMap])
+
+  React.useEffect(() => {
+    if (appMode !== 'agent' || !currentSessionId) return
+    const seen = activitySeenRef.current.get(currentSessionId) ?? false
+    activitySeenRef.current.set(currentSessionId, seen || hasActivity)
+    if (shouldRevealActivityPanel(seen, hasActivity, diffPanelTabMap.get(currentSessionId), sidePanelOpen)) {
+      setActiveTab('activity')
+      setSidePanelOpen(true)
+    }
+  }, [appMode, currentSessionId, diffPanelTabMap, hasActivity, setActiveTab, setSidePanelOpen, sidePanelOpen])
 
   // 首次打开浏览器时承接到右侧工作区；Agent 回复链接还会显式携带目标标签，
   // 即使当前浏览器已打开，也应切换到那个新网页而不是留在文件、Diff 或终端。
@@ -138,7 +166,7 @@ export function RightSidePanel({ width }: { width?: number }): React.ReactElemen
   }
 
   const sessionPath = sessionPathMap.get(currentSessionId) ?? null
-  const storedTab = diffPanelTabMap.get(currentSessionId) ?? 'files'
+  const storedTab = diffPanelTabMap.get(currentSessionId) ?? 'activity'
   // 兼容这次扁平化前内存中的旧“浏览器”工作区值。
   const activeTab: AgentSidePanelTab = storedTab === 'browser'
     ? browserState?.activeTabId ? getBrowserSidePanelTab(browserState.activeTabId) : 'files'

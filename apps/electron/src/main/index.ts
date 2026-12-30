@@ -84,7 +84,7 @@ import { hasActiveAgentSessions, stopAllAgents } from './lib/agent-service'
 import { stopAllTerminals } from './lib/terminal-service'
 import { disposePiMcpConnections } from './lib/adapters/pi-mcp-tools'
 import { browserController } from './lib/browser-controller'
-import { markRunningDelegationsAsInterrupted } from './lib/agent-session-manager'
+import { markRunningDelegationsAsInterrupted, reconcileInterruptedHandoffsOnStartup } from './lib/agent-session-manager'
 import { stopAllGenerations } from './lib/chat-service'
 import { configureUpdater, initAutoUpdater, cleanupUpdater } from './lib/updater/auto-updater'
 import { startWorkspaceWatcher, stopWorkspaceWatcher } from './lib/workspace-watcher'
@@ -284,6 +284,9 @@ async function recoverEnabledSlackBots(): Promise<void> {
 let mainWindow: BrowserWindow | null = null
 let startupSplashWindow: BrowserWindow | null = null
 
+/** 主窗口状态防抖保存 timer；退出时必须清理，避免在 quit 流程中触发文件写入。 */
+let windowStateSaveTimer: ReturnType<typeof setTimeout> | null = null
+
 const DEFAULT_MAIN_WINDOW_WIDTH = 1400
 const DEFAULT_MAIN_WINDOW_HEIGHT = 900
 const MIN_MAIN_WINDOW_WIDTH = 800
@@ -445,9 +448,22 @@ function saveMainWindowState(): void {
   if (!mainWindow || mainWindow.isDestroyed()) return
   const mainWindowState = getPersistableMainWindowState(mainWindow)
   if (!mainWindowState) return
-  updateSettings({
-    mainWindowState,
-  })
+  try {
+    updateSettings({
+      mainWindowState,
+    })
+  } catch (error) {
+    // 保存失败不能让未捕获异常终止主进程；只记录供排查。
+    console.error('[窗口] 保存窗口状态失败:', error)
+  }
+}
+
+/** 清理尚未触发的窗口状态保存 timer（不触发一次额外写入）。 */
+function clearPendingWindowStateSave(): void {
+  if (windowStateSaveTimer) {
+    clearTimeout(windowStateSaveTimer)
+    windowStateSaveTimer = null
+  }
 }
 
 function isDevServerNavigation(url: string): boolean {
@@ -608,7 +624,6 @@ function createWindow(): void {
   })
 
   // 持久化窗口大小和位置（防抖 500ms，避免频繁写入）
-  let windowStateSaveTimer: ReturnType<typeof setTimeout> | null = null
   const scheduleWindowStateSave = (): void => {
     if (windowStateSaveTimer) clearTimeout(windowStateSaveTimer)
     windowStateSaveTimer = setTimeout(() => {
@@ -685,6 +700,7 @@ function createWindow(): void {
   }
 
   mainWindow.on('closed', () => {
+    clearPendingWindowStateSave()
     setStoredMainWindow(null)
     browserController.dispose()
     mainWindow = null
@@ -746,6 +762,7 @@ async function bootstrap(): Promise<void> {
 
   // 收敛上次退出时遗留的运行中委派子会话（内存态丢失，无法续跑）
   safeRun('markRunningDelegationsAsInterrupted', markRunningDelegationsAsInterrupted)
+  safeRun('reconcileInterruptedHandoffsOnStartup', reconcileInterruptedHandoffsOnStartup)
 
   // Set dock icon on macOS
   // 确保 Dock 图标可见（dev 模式下通过 spawn 启动时可能不会自动显示）
@@ -941,6 +958,9 @@ app.on('window-all-closed', () => {
 app.on('before-quit', () => {
   // 标记正在退出，让 close 事件不再阻止关闭
   setQuitting()
+
+  // 退出时清理未触发的窗口状态保存 timer，避免 quit 流程中再触发设置文件写入
+  clearPendingWindowStateSave()
 
   // 中止所有活跃的 Agent 和 Chat 子进程
   stopAllAgents()

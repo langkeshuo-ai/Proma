@@ -1,5 +1,8 @@
+import { rememberStopGenerationTarget } from '@/lib/stop-generation-target'
+
 /** 在右侧 Chat 已渲染后聚焦指定会话的编辑器，避免误聚焦主区域的 Chat。 */
 export function focusChatInput(conversationId: string): void {
+  rememberStopGenerationTarget({ kind: 'chat', sessionId: conversationId })
   const selector = `[data-input-mode="chat"][data-conversation-id="${CSS.escape(conversationId)}"] .ProseMirror`
   const focus = (attemptsLeft: number): void => {
     const editor = document.querySelector<HTMLElement>(selector)

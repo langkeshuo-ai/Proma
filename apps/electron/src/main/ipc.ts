@@ -36,19 +36,19 @@ import type {
   ChannelUpdateInput,
   ChannelTestResult,
   ChannelDirectTestInput,
+  CreateManualDelegationInput,
+  CreateManualDelegationResult,
   FetchModelsInput,
   FetchModelsResult,
   ConversationMeta,
   ChatMessage,
   ChatSendInput,
   GenerateTitleInput,
-  AttachmentSaveInput,
-  AttachmentSaveResult,
-  FileDialogResult,
   FileOrFolderDialogResult,
   RecentMessagesResult,
   AgentSessionMeta,
   AgentActiveSessionSnapshot,
+  AgentSessionDiagnostics,
   SetAgentSessionActiveWorktreeInput,
   AgentSendInput,
   AgentThinkingLevel,
@@ -87,6 +87,9 @@ import type {
   SystemPrompt,
   SystemPromptCreateInput,
   SystemPromptUpdateInput,
+  PromptAssistantInput,
+  PromptAssistantResult,
+  PromptEnhancementInput,
   ChatToolInfo,
   ChatToolState,
   ChatToolMeta,
@@ -160,6 +163,9 @@ import { getRuntimeStatus, getGitRepoStatus, reinitializeRuntime } from './lib/r
 import { browserController } from './lib/browser-controller'
 import { acknowledgeTerminalOutput, closeTerminalsForSession, createTerminal, getTerminalSnapshot, killTerminal, resizeTerminal, writeTerminal } from './lib/terminal-service'
 import { getMainWindow } from './lib/main-window-store'
+import { assertMainRendererSender } from './ipc-sender-auth'
+import { guardMainRendererConversation, guardMainRendererRequest } from './lib/ipc-input-guards'
+import { registerAttachmentIpcHandlers } from './lib/ipc-attachment'
 import { resolveBrowserProfileKey } from './lib/browser-profile-policy'
 import { getUnstagedChanges, invalidateGitDiffCache, getFileDiff, getUntrackedContent, revertFile, getDiffContents, listWorktrees, getWorktreeChanges, getMainRepoRoot } from './lib/git-diff-service'
 import { registerPromaDirectoryPath, registerPromaFilePath } from './lib/local-file-protocol'
@@ -212,14 +218,7 @@ import {
   searchConversationSessionMessages,
 } from './lib/conversation-manager'
 import { sendMessage, stopGeneration, generateTitle } from './lib/chat-service'
-import {
-  saveAttachment,
-  readAttachmentAsBase64,
-  deleteAttachment,
-  openFileDialog,
-  openFileOrFolderDialog,
-} from './lib/attachment-service'
-import { extractTextFromAttachment } from './lib/document-parser'
+import { openFileOrFolderDialog } from './lib/attachment-service'
 import { getUserProfile, updateUserProfile } from './lib/user-profile-service'
 import { getSettings, updateSettings } from './lib/settings-service'
 import { refreshAgentIslandConfiguration, markAgentIslandSessionViewed } from './lib/agent-island-service'
@@ -301,6 +300,8 @@ import {
 } from './lib/agent-session-manager'
 import { runAgent, stopAgent, stopAgentAndDrain, generateAgentTitle, saveFilesToAgentSession, saveFilesToWorkspaceFiles, isAgentSessionActive, isAgentSessionBusy, listActiveAgentSessionSnapshots, listQueuedAgentMessages, reserveAgentSessionStart, queueAgentMessage, submitOrEnqueueAgentMessage, enqueueAgentQueuedMessage, cancelAgentQueuedMessage, moveAgentQueuedMessage, clearAgentQueuedMessages, updateAgentPermissionMode, rewindAgentSession, setVisibleAgentSession } from './lib/agent-service'
 import { permissionService } from './lib/agent-permission-service'
+import { getAgentSessionDiagnostics } from './lib/agent-context-diagnostics-registry'
+import { listAgentBridgeTasks, retryAgentBridgeTaskById, submitAgentBridgeTask } from './lib/agent-bridge-service'
 import { resolvePathAgainstAgentCwd } from './lib/agent-file-path'
 import { askUserService } from './lib/agent-ask-user-service'
 import { exitPlanService } from './lib/agent-exit-plan-service'
@@ -431,6 +432,8 @@ import {
   updateAppendSetting,
   setDefaultPrompt,
 } from './lib/system-prompt-manager'
+import { assistPrompt } from './lib/prompt-assistant-service'
+import { enhancePrompt } from './lib/prompt-enhancement-service'
 import {
   getLatestRelease,
   listReleases as listGitHubReleases,
@@ -1013,6 +1016,7 @@ async function validateAndConditionallyPersistMcp(
   const verification = {
     success: result.valid,
     message: result.valid ? (result.message ?? 'MCP 连接成功') : (result.reason ?? 'MCP 连接失败'),
+    diagnostic: result.diagnostic,
   }
   const current = getWorkspaceMcpConfig(workspaceSlug)
   const currentEntry = current.servers[name]
@@ -1027,7 +1031,7 @@ async function validateAndConditionallyPersistMcp(
   const nextEntry = {
     ...candidateEntry,
     enabled: verification.success,
-    lastTestResult: { ...verification, timestamp: Date.now() },
+    lastTestResult: { ...verification, timestamp: result.diagnostic.timestamp },
   }
   const config = { servers: { ...current.servers, [name]: nextEntry } }
   clearWorkspaceMcpPendingValidation(workspaceSlug, name)
@@ -1905,23 +1909,25 @@ export function registerIpcHandlers(): void {
   // 创建对话
   ipcMain.handle(
     CHAT_IPC_CHANNELS.CREATE_CONVERSATION,
-    async (_, title?: string, modelId?: string, channelId?: string): Promise<ConversationMeta> => {
-      return createConversation(title, modelId, channelId)
+    async (_, title?: string, modelId?: string, channelId?: string, options?: { isDraft?: boolean; isSideChat?: boolean }): Promise<ConversationMeta> => {
+      return createConversation(title, modelId, channelId, options)
     }
   )
 
   // 获取对话消息
   ipcMain.handle(
     CHAT_IPC_CHANNELS.GET_MESSAGES,
-    async (_, id: string): Promise<ChatMessage[]> => {
-      return getConversationMessages(id)
+    async (event, id: string): Promise<ChatMessage[]> => {
+      const conversationId = guardMainRendererConversation(event, getMainWindow(), id)
+      return getConversationMessages(conversationId)
     }
   )
 
   // 获取对话最近 N 条消息（分页加载）
   ipcMain.handle(
     CHAT_IPC_CHANNELS.GET_RECENT_MESSAGES,
-    async (_, id: string, limit: number): Promise<RecentMessagesResult> => {
+    async (event, id: string, limit: number): Promise<RecentMessagesResult> => {
+      guardMainRendererConversation(event, getMainWindow(), id)
       return getRecentMessages(id, limit)
     }
   )
@@ -1929,9 +1935,16 @@ export function registerIpcHandlers(): void {
   // 获取搜索命中附近的有限消息窗口
   ipcMain.handle(
     CHAT_IPC_CHANNELS.GET_MESSAGES_AROUND,
-    async (_, id: string, messageId: string, radius?: number): Promise<ChatMessage[]> => {
+    async (event, id: string, messageId: string, radius?: number): Promise<ChatMessage[]> => {
+      guardMainRendererConversation(event, getMainWindow(), id)
       return getConversationMessagesAround(id, messageId, radius)
     }
+  )
+
+  // 保存对话
+  ipcMain.handle(
+    CHAT_IPC_CHANNELS.SAVE_CONVERSATION,
+    async (_, id: string): Promise<ConversationMeta> => updateConversationMeta(id, { isDraft: false }),
   )
 
   // 更新对话标题
@@ -2003,7 +2016,8 @@ export function registerIpcHandlers(): void {
   // 搜索当前对话的完整持久化历史（只返回命中元数据，避免传输整份 JSONL）
   ipcMain.handle(
     CHAT_IPC_CHANNELS.SEARCH_SESSION_MESSAGES,
-    async (_, conversationId: string, query: string) => {
+    async (event, conversationId: string, query: string) => {
+      guardMainRendererConversation(event, getMainWindow(), conversationId)
       return searchConversationSessionMessages(conversationId, query)
     }
   )
@@ -2028,7 +2042,8 @@ export function registerIpcHandlers(): void {
   // 删除消息
   ipcMain.handle(
     CHAT_IPC_CHANNELS.DELETE_MESSAGE,
-    async (_, conversationId: string, messageId: string): Promise<ChatMessage[]> => {
+    async (event, conversationId: string, messageId: string): Promise<ChatMessage[]> => {
+      guardMainRendererConversation(event, getMainWindow(), conversationId)
       return deleteMessage(conversationId, messageId)
     }
   )
@@ -2037,11 +2052,12 @@ export function registerIpcHandlers(): void {
   ipcMain.handle(
     CHAT_IPC_CHANNELS.TRUNCATE_MESSAGES_FROM,
     async (
-      _,
+      event,
       conversationId: string,
       messageId: string,
       preserveFirstMessageAttachments?: boolean,
     ): Promise<ChatMessage[]> => {
+      guardMainRendererConversation(event, getMainWindow(), conversationId)
       return truncateMessagesFrom(
         conversationId,
         messageId,
@@ -2068,55 +2084,13 @@ export function registerIpcHandlers(): void {
 
   // ===== 附件管理相关 =====
 
-  // 保存附件到本地
-  ipcMain.handle(
-    CHAT_IPC_CHANNELS.SAVE_ATTACHMENT,
-    async (_, input: AttachmentSaveInput): Promise<AttachmentSaveResult> => {
-      return saveAttachment(input)
-    }
-  )
-
-  // 读取附件（返回 base64）
-  ipcMain.handle(
-    CHAT_IPC_CHANNELS.READ_ATTACHMENT,
-    async (_, localPath: string): Promise<string> => {
-      return readAttachmentAsBase64(localPath)
-    }
-  )
-
-  // 另存图片到用户选择的位置（原生 Save As 对话框）
-  ipcMain.handle(
-    CHAT_IPC_CHANNELS.SAVE_IMAGE_AS,
-    async (event, localPath: string, defaultFilename: string): Promise<boolean> => {
-      const { dialog, BrowserWindow } = await import('electron')
-      const { writeFileSync } = await import('node:fs')
-      const { extname: pathExtname } = await import('node:path')
-
-      const win = BrowserWindow.fromWebContents(event.sender)
-      const ext = pathExtname(defaultFilename).replace('.', '').toLowerCase()
-      const filterMap: Record<string, string> = { jpg: 'JPEG', jpeg: 'JPEG', png: 'PNG', gif: 'GIF', webp: 'WebP', bmp: 'BMP' }
-      const filterName = filterMap[ext] ?? 'Image'
-
-      const result = await dialog.showSaveDialog(win ?? BrowserWindow.getFocusedWindow()!, {
-        defaultPath: defaultFilename,
-        filters: [
-          { name: `${filterName} 图片`, extensions: [ext || 'png'] },
-          { name: '所有文件', extensions: ['*'] },
-        ],
-      })
-
-      if (result.canceled || !result.filePath) return false
-
-      const base64 = readAttachmentAsBase64(localPath)
-      writeFileSync(result.filePath, Buffer.from(base64, 'base64'))
-      return true
-    }
-  )
+  registerAttachmentIpcHandlers()
 
   // 保存应用内置资源文件到用户选择的位置（原生 Save As 对话框）
   ipcMain.handle(
     CHAT_IPC_CHANNELS.SAVE_RESOURCE_FILE_AS,
     async (event, resourceRelativePath: string, defaultFilename: string): Promise<boolean> => {
+      guardMainRendererRequest(event, getMainWindow())
       const { dialog, BrowserWindow } = await import('electron')
       const { writeFileSync, readFileSync, existsSync } = await import('node:fs')
       const { join, normalize, sep, extname: pathExtname } = await import('node:path')
@@ -2150,30 +2124,6 @@ export function registerIpcHandlers(): void {
 
       writeFileSync(result.filePath, readFileSync(fullPath))
       return true
-    }
-  )
-
-  // 删除附件
-  ipcMain.handle(
-    CHAT_IPC_CHANNELS.DELETE_ATTACHMENT,
-    async (_, localPath: string): Promise<void> => {
-      deleteAttachment(localPath)
-    }
-  )
-
-  // 打开文件选择对话框
-  ipcMain.handle(
-    CHAT_IPC_CHANNELS.OPEN_FILE_DIALOG,
-    async (): Promise<FileDialogResult> => {
-      return openFileDialog()
-    }
-  )
-
-  // 提取附件文档的文本内容
-  ipcMain.handle(
-    CHAT_IPC_CHANNELS.EXTRACT_ATTACHMENT_TEXT,
-    async (_, localPath: string): Promise<string> => {
-      return extractTextFromAttachment(localPath)
     }
   )
 
@@ -2520,6 +2470,14 @@ export function registerIpcHandlers(): void {
     async (): Promise<AgentActiveSessionSnapshot[]> => listActiveAgentSessionSnapshots(),
   )
 
+  ipcMain.handle(
+    AGENT_IPC_CHANNELS.GET_CONTEXT_DIAGNOSTICS,
+    async (_, id: unknown): Promise<AgentSessionDiagnostics | null> => {
+      if (typeof id !== 'string' || !getAgentSessionMeta(id)) return null
+      return getAgentSessionDiagnostics(id)
+    },
+  )
+
   // 获取归档会话列表（进入归档视图时按需加载）
   ipcMain.handle(
     AGENT_IPC_CHANNELS.LIST_ARCHIVED_SESSIONS,
@@ -2535,14 +2493,41 @@ export function registerIpcHandlers(): void {
   // 创建 Agent 会话
   ipcMain.handle(
     AGENT_IPC_CHANNELS.CREATE_SESSION,
-    async (_, title?: string, channelId?: string, workspaceId?: string, modelId?: string, isDraft?: boolean): Promise<AgentSessionMeta> => {
+    async (_, title?: string, channelId?: string, workspaceId?: string, modelId?: string, isDraft?: boolean, isSideChat?: boolean): Promise<AgentSessionMeta> => {
       if (isDraft !== undefined && typeof isDraft !== 'boolean') throw new Error('Agent 草稿状态非法')
-      const session = createAgentSession(title, channelId, workspaceId, modelId, undefined, undefined, isDraft)
+      const session = createAgentSession(title, channelId, workspaceId, modelId, undefined, undefined, isDraft, isSideChat)
       feishuBridgeManager.ensureSessionMirror(session).catch((error) => {
         console.error('[飞书 Session 镜像] 新会话建群失败:', error)
       })
       return session
     }
+  )
+
+  // 手动创建协作子会话（消息右键菜单入口）。复用 collaboration 工具的校验与启动逻辑。
+  ipcMain.handle(
+    AGENT_IPC_CHANNELS.CREATE_DELEGATION,
+    async (_, input: CreateManualDelegationInput): Promise<CreateManualDelegationResult> => {
+      if (!input || typeof input !== 'object') {
+        throw new Error('创建协作子会话的输入参数非法')
+      }
+      if (typeof input.parentSessionId !== 'string' || !input.parentSessionId.trim()) {
+        throw new Error('创建协作子会话缺少父会话 ID（parentSessionId）')
+      }
+      if (typeof input.task !== 'string' || !input.task.trim()) {
+        throw new Error('创建协作子会话缺少任务说明（task），请填写要交给子会话处理的任务')
+      }
+      if (input.permissionMode !== undefined && !isPromaPermissionMode(input.permissionMode)) {
+        throw new Error(`无效的权限模式: ${String(input.permissionMode)}，仅支持 bypassPermissions 或 plan`)
+      }
+      try {
+        const { createManualDelegation } = await import('./lib/agent-collaboration-tools')
+        return createManualDelegation(input)
+      } catch (error) {
+        // assertCanCreateDelegation 的四类拒绝（无项目 / 无渠道 / 超并发上限 / 本身是子会话）
+        // 均抛出带可读文案的 Error，这里统一转成字符串 message 抛回渲染层。
+        throw new Error(error instanceof Error ? error.message : '创建协作子会话失败')
+      }
+    },
   )
 
   // 受管浏览器：renderer 只能投影状态和更新 slot 布局，不能取得 WebContents/CDP。
@@ -2714,8 +2699,7 @@ export function registerIpcHandlers(): void {
       // Tombstone first so a headless run still in async preflight cannot start
       // or recreate its transcript after this handler removes session files.
       await stopAgentAndDrain(id)
-      // 清理权限服务中该会话的白名单
-      permissionService.clearSessionWhitelist(id)
+      // 清理该会话待处理的权限请求
       permissionService.clearSessionPending(id)
       // 清理 AskUser 服务中的待处理请求
       askUserService.clearSessionPending(id)
@@ -3203,7 +3187,8 @@ export function registerIpcHandlers(): void {
           lastTestResult: {
             success: result.valid,
             message: result.valid ? (result.message ?? 'MCP 连接成功') : (result.reason ?? 'MCP 连接失败'),
-            timestamp: Date.now(),
+            timestamp: result.diagnostic.timestamp,
+            diagnostic: result.diagnostic,
           },
         }
       })
@@ -3267,12 +3252,13 @@ export function registerIpcHandlers(): void {
   // 测试 MCP 服务器连接
   ipcMain.handle(
     AGENT_IPC_CHANNELS.TEST_MCP_SERVER,
-    async (_, workspaceSlug: string, name: string, entry: import('@proma/shared').McpServerEntry): Promise<{ success: boolean; message: string }> => {
+    async (_, workspaceSlug: string, name: string, entry: import('@proma/shared').McpServerEntry): Promise<{ success: boolean; message: string; diagnostic: import('@proma/shared').McpHealthDiagnostic }> => {
       const { validateMcpServer } = await import('./lib/mcp-validator')
       const result = await validateMcpServer(name, entry, workspaceSlug)
       return {
         success: result.valid,
         message: result.valid ? (result.message ?? '连接成功') : (result.reason || '连接失败'),
+        diagnostic: result.diagnostic,
       }
     }
   )
@@ -3551,6 +3537,30 @@ export function registerIpcHandlers(): void {
     }
   )
 
+  ipcMain.handle(
+    AGENT_IPC_CHANNELS.BRIDGE_LIST,
+    async (event, query?: import('@proma/shared').AgentBridgeTasksQuery): Promise<import('@proma/shared').AgentBridgeTask[]> => {
+      assertMainRendererSender(getMainWindow(), event.sender.id)
+      return listAgentBridgeTasks(query)
+    },
+  )
+
+  ipcMain.handle(
+    AGENT_IPC_CHANNELS.BRIDGE_SUBMIT,
+    async (event, input: import('@proma/shared').SubmitAgentBridgeTaskInput): Promise<import('@proma/shared').AgentBridgeSubmitResult> => {
+      assertMainRendererSender(getMainWindow(), event.sender.id)
+      return submitAgentBridgeTask(input, event.sender)
+    },
+  )
+
+  ipcMain.handle(
+    AGENT_IPC_CHANNELS.BRIDGE_RETRY,
+    async (event, input: import('@proma/shared').RetryAgentBridgeTaskInput): Promise<import('@proma/shared').AgentBridgeSubmitResult> => {
+      assertMainRendererSender(getMainWindow(), event.sender.id)
+      return retryAgentBridgeTaskById(input.taskId, event.sender)
+    },
+  )
+
   // renderer 的当前 Agent Tab 决定 partial 消息是前台 20fps 还是后台 4fps。
   ipcMain.handle(
     AGENT_IPC_CHANNELS.SET_VISIBLE_STREAM_SESSION,
@@ -3591,7 +3601,8 @@ export function registerIpcHandlers(): void {
 
   ipcMain.handle(
     AGENT_IPC_CHANNELS.GET_QUEUED_MESSAGES,
-    async (_, sessionId: string): Promise<import('@proma/shared').AgentQueuedMessageSnapshot[]> => {
+    async (event, sessionId: string): Promise<import('@proma/shared').AgentQueuedMessageSnapshot[]> => {
+      assertMainRendererSender(getMainWindow(), event.sender.id)
       if (!sessionId || typeof sessionId !== 'string') return []
       return listQueuedAgentMessages(sessionId)
     },
@@ -3601,20 +3612,23 @@ export function registerIpcHandlers(): void {
   ipcMain.handle(
     AGENT_IPC_CHANNELS.ENQUEUE_QUEUED_MESSAGE,
     async (event, input: import('@proma/shared').AgentDeferredQueueMessageInput): Promise<void> => {
+      assertMainRendererSender(getMainWindow(), event.sender.id)
       enqueueAgentQueuedMessage(input, event.sender)
     },
   )
 
   ipcMain.handle(
     AGENT_IPC_CHANNELS.CANCEL_QUEUED_MESSAGE,
-    async (_, input: import('@proma/shared').AgentQueuedMessageControlInput): Promise<boolean> => {
+    async (event, input: import('@proma/shared').AgentQueuedMessageControlInput): Promise<boolean> => {
+      assertMainRendererSender(getMainWindow(), event.sender.id)
       return cancelAgentQueuedMessage(input)
     },
   )
 
   ipcMain.handle(
     AGENT_IPC_CHANNELS.MOVE_QUEUED_MESSAGE,
-    async (_, input: import('@proma/shared').AgentMoveQueuedMessageInput): Promise<boolean> => {
+    async (event, input: import('@proma/shared').AgentMoveQueuedMessageInput): Promise<boolean> => {
+      assertMainRendererSender(getMainWindow(), event.sender.id)
       return moveAgentQueuedMessage(input)
     },
   )
@@ -3819,7 +3833,8 @@ export function registerIpcHandlers(): void {
   // 保存文件到 Agent session 工作目录
   ipcMain.handle(
     AGENT_IPC_CHANNELS.SAVE_FILES_TO_SESSION,
-    async (_, input: AgentSaveFilesInput): Promise<AgentSavedFile[]> => {
+    async (event, input: AgentSaveFilesInput): Promise<AgentSavedFile[]> => {
+      guardMainRendererRequest(event, getMainWindow())
       return saveFilesToAgentSession(input)
     }
   )
@@ -3827,7 +3842,8 @@ export function registerIpcHandlers(): void {
   // 保存文件到工作区文件目录
   ipcMain.handle(
     AGENT_IPC_CHANNELS.SAVE_FILES_TO_WORKSPACE,
-    async (_, input: AgentSaveWorkspaceFilesInput): Promise<AgentSavedFile[]> => {
+    async (event, input: AgentSaveWorkspaceFilesInput): Promise<AgentSavedFile[]> => {
+      guardMainRendererRequest(event, getMainWindow())
       return saveFilesToWorkspaceFiles(input)
     }
   )
@@ -4836,6 +4852,22 @@ export function registerIpcHandlers(): void {
     async (_, id: string | null): Promise<void> => {
       return setDefaultPrompt(id)
     }
+  )
+
+  // 使用真实子代理整理当前输入或智能分组提示词资产
+  ipcMain.handle(
+    SYSTEM_PROMPT_IPC_CHANNELS.ASSIST,
+    async (_, input: PromptAssistantInput): Promise<PromptAssistantResult> => {
+      return assistPrompt(input)
+    },
+  )
+
+  ipcMain.handle(
+    SYSTEM_PROMPT_IPC_CHANNELS.ENHANCE,
+    async (event, input: PromptEnhancementInput): Promise<string> => {
+      assertMainRendererSender(getMainWindow(), event.sender.id)
+      return enhancePrompt(input)
+    },
   )
 
   // ===== GitHub Release =====

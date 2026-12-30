@@ -24,6 +24,10 @@ export interface StreamSSEOptions {
   onEvent: StreamEventCallback
   /** AbortSignal 用于取消请求 */
   signal?: AbortSignal
+  /** 是否自动重试首事件前的瞬时失败，默认启用。 */
+  retry?: boolean
+  /** 严格要求协议完成标记，避免草稿改写使用提前结束的部分文本。默认不启用。 */
+  requireComplete?: boolean
   /** 首字节超时（毫秒），默认 30s。超时触发 AbortError，可被重试逻辑捕获并自动重试 */
   timeoutMs?: number
   /** 自定义 fetch 函数（代理等场景下由调用方注入） */
@@ -147,7 +151,7 @@ function sleepWithAbort(ms: number, signal?: AbortSignal): Promise<void> {
  * 确保不会向 UI 重复推送内容。
  */
 export async function streamSSE(options: StreamSSEOptions): Promise<StreamSSEResult> {
-  const { signal } = options
+  const { signal, retry = true } = options
 
   let elapsedRetryDelayMs = 0
 
@@ -165,8 +169,8 @@ export async function streamSSE(options: StreamSSEOptions): Promise<StreamSSERes
     try {
       return await runStreamAttempt(trackedOptions)
     } catch (error) {
-      // 用户主动取消：不重试
-      if (signal?.aborted || (error instanceof Error && error.name === 'AbortError')) {
+      // 调用方禁用重试或用户主动取消时直接抛出。
+      if (!retry || signal?.aborted || (error instanceof Error && error.name === 'AbortError')) {
         throw error
       }
       // 已向 UI 发出过事件：重试会导致内容重复
@@ -231,6 +235,7 @@ async function runStreamAttempt(options: StreamSSEOptions): Promise<StreamSSERes
   let content = ''
   let reasoning = ''
   let stopReason: string | undefined
+  let completed = false
   const reader = response.body.getReader()
   const decoder = new TextDecoder()
   let buffer = ''
@@ -264,7 +269,11 @@ async function runStreamAttempt(options: StreamSSEOptions): Promise<StreamSSERes
         } else {
           continue
         }
-        if (data === '[DONE]' || !data) continue
+        if (data === '[DONE]') {
+          completed = true
+          continue
+        }
+        if (!data) continue
 
         // 4. 委托给 adapter 解析供应商特定 JSON
         const events = adapter.parseSSELine(data)
@@ -317,8 +326,9 @@ async function runStreamAttempt(options: StreamSSEOptions): Promise<StreamSSERes
                   : pending.args + event.argumentsDelta
               }
             }
-          } else if (event.type === 'done' && event.stopReason) {
-            stopReason = event.stopReason
+          } else if (event.type === 'done') {
+            completed = true
+            if (event.stopReason) stopReason = event.stopReason
           } else if (event.type === 'error') {
             throw new ProviderStreamError(event.error)
           }
@@ -329,6 +339,8 @@ async function runStreamAttempt(options: StreamSSEOptions): Promise<StreamSSERes
   } finally {
     reader.releaseLock()
   }
+
+  if (options.requireComplete && !completed) throw new ProviderStreamError('模型响应流未完整结束')
 
   // 将 pending 工具调用解析为最终结果
   const toolCalls: ToolCall[] = []
@@ -379,9 +391,7 @@ export async function fetchTitle(
   const TITLE_REQUEST_TIMEOUT_MS = 30_000
   try {
     console.log('[fetchTitle] 发送请求:', {
-      url: request.url,
       provider: adapter.providerType,
-      bodyPreview: request.body.slice(0, 200),
     })
 
     const response = await fetchFn(request.url, {
@@ -393,15 +403,13 @@ export async function fetchTitle(
 
     console.log('[fetchTitle] 收到响应:', {
       status: response.status,
-      statusText: response.statusText,
       ok: response.ok,
     })
 
     if (!response.ok) {
-      const errorText = await response.text().catch(() => 'unknown')
+      await response.text().catch(() => undefined)
       console.warn('[fetchTitle] 请求失败:', {
         status: response.status,
-        error: errorText.slice(0, 500),
       })
       return null
     }
@@ -409,14 +417,13 @@ export async function fetchTitle(
     const data: unknown = await response.json()
     console.log('[fetchTitle] 解析响应体:', {
       provider: adapter.providerType,
-      dataPreview: JSON.stringify(data).slice(0, 500),
     })
 
     const title = adapter.parseTitleResponse(data)
-    console.log('[fetchTitle] 解析标题结果:', { title })
+    console.log('[fetchTitle] 标题解析完成')
     return title
-  } catch (error) {
-    console.error('[fetchTitle] 异常:', error)
+  } catch {
+    console.error('[fetchTitle] 请求或解析失败')
     return null
   }
 }

@@ -30,6 +30,7 @@ export function McpDetailView({
   onChanged,
 }: McpDetailViewProps): React.ReactElement {
   const test = entry.lastTestResult
+  const diagnostic = test?.diagnostic
   const [closeRequestId, setCloseRequestId] = React.useState(0)
   const handleBack = React.useCallback(async (): Promise<void> => {
     await onChanged()
@@ -72,9 +73,27 @@ export function McpDetailView({
               : 'bg-muted text-muted-foreground',
           )}>
             {test ? test.success ? <CheckCircle2 size={12} /> : <XCircle size={12} /> : <CircleDashed size={12} />}
-            {test ? test.success ? '连接正常' : '连接失败' : '尚未测试'}
+            {diagnostic
+              ? ({
+                connected: '已连接',
+                empty_tools: '无可用工具',
+                auth_required: '需要授权',
+                unauthorized: '授权被拒绝',
+                unreachable: '连接不可达',
+                invalid_config: '配置有误',
+                handshake_failed: '握手失败',
+                tool_discovery_failed: '工具发现失败',
+                tool_execution_failed: '工具执行失败',
+              } as Record<string, string>)[diagnostic.status]
+              : test ? test.success ? '连接正常' : '连接失败' : '尚未测试'}
           </span>
         </div>
+        {diagnostic && (
+          <div className="mt-2 rounded-md bg-muted/50 px-3 py-2 text-xs text-muted-foreground">
+            <div>{diagnostic.message}</div>
+            <div className="mt-1">阶段：{diagnostic.stage} · 下一步：{diagnostic.action}</div>
+          </div>
+        )}
       </div>
 
       <div className="min-h-0 flex-1 overflow-y-auto scrollbar-thin">

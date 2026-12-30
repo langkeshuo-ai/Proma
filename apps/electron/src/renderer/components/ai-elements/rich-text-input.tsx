@@ -28,6 +28,7 @@ import Mention from '@tiptap/extension-mention'
 import { ChevronsDownUp, ChevronsUpDown } from 'lucide-react'
 import { Tooltip, TooltipTrigger, TooltipContent } from '@/components/ui/tooltip'
 import { cn } from '@/lib/utils'
+import { clampComposerHeight, COMPOSER_EDITOR_MIN_HEIGHT, DEFAULT_COMPOSER_HEIGHT, DEFAULT_COMPOSER_MAX_HEIGHT, EXPANDED_COMPOSER_MAX_HEIGHT } from '@/lib/composer-layout'
 import { lowlight } from '@/lib/lowlight'
 import {
   hasRichClipboardMarkup,
@@ -194,6 +195,8 @@ interface RichTextInputProps {
 export interface RichTextInputHandle {
   /** 返回最新 Markdown 草稿，并同步尚未提交的编辑。 */
   getMarkdown: () => string
+  /** 比较异步操作等待期间的编辑，即使用户又改回原文字。 */
+  getDraftRevision: () => number
   /** 在光标处插入文件引用（右侧文件面板拖入时调用） */
   insertFileMentions: (items: FilePanelDragItem[]) => void
   /** 在光标处插入会话引用（左侧会话行拖入时调用）。 */
@@ -240,6 +243,7 @@ export const RichTextInput = forwardRef<RichTextInputHandle, RichTextInputProps>
   onAgentHistoryQuoteClick,
 }: RichTextInputProps, ref: React.Ref<RichTextInputHandle>): React.ReactElement {
   const [isExpanded, setIsExpanded] = useState(false)
+  const [editorHeight, setEditorHeight] = useState(DEFAULT_COMPOSER_HEIGHT)
   const inputIdRef = useRef(voiceInputId ?? `rich-text-input-${Math.random().toString(36).slice(2)}`)
   const voicePreviewRef = useRef<VoiceDictationPreviewRange | null>(null)
   // 手动折叠状态：用户主动折叠输入框
@@ -253,6 +257,7 @@ export const RichTextInput = forwardRef<RichTextInputHandle, RichTextInputProps>
   const draftSyncFrameRef = useRef<number | null>(null)
   const pendingDraftEditorRef = useRef<NonNullable<ReturnType<typeof useEditor>> | null>(null)
   const pendingDraftScopeKeyRef = useRef<string | null | undefined>(undefined)
+  const draftRevisionRef = useRef(0)
   const draftScopeKeyRef = useRef(draftScopeKey)
   draftScopeKeyRef.current = draftScopeKey
   // 跟踪编辑器自己设置的值，用于区分外部设置和内部更新
@@ -392,6 +397,18 @@ export const RichTextInput = forwardRef<RichTextInputHandle, RichTextInputProps>
     () => createSessionMentionSuggestion(currentSessionIdRef, mentionActiveRef, mentionItemCountRef),
     [],
   )
+  const measureEditorHeight = useCallback((ed: NonNullable<ReturnType<typeof useEditor>>): void => {
+    const nextMaxHeight = isExpandedRef.current ? EXPANDED_COMPOSER_MAX_HEIGHT : DEFAULT_COMPOSER_MAX_HEIGHT
+    const measuredHeight = ed.view.dom.scrollHeight
+    setEditorHeight((previous) => {
+      const next = clampComposerHeight(measuredHeight, DEFAULT_COMPOSER_HEIGHT, nextMaxHeight)
+      return previous === next ? previous : next
+    })
+  }, [])
+
+  const measureEditorHeightRef = useRef(measureEditorHeight)
+  measureEditorHeightRef.current = measureEditorHeight
+
   const syncEditorDraft = useCallback((ed: NonNullable<ReturnType<typeof useEditor>>): string => {
     const html = ed.getHTML()
     if (html === '<p></p>') {
@@ -403,6 +420,7 @@ export const RichTextInput = forwardRef<RichTextInputHandle, RichTextInputProps>
         isExpandedRef.current = false
         setIsExpanded(false)
       }
+      setEditorHeight(DEFAULT_COMPOSER_HEIGHT)
       setIsManuallyCollapsed(false)
       return ''
     }
@@ -425,10 +443,11 @@ export const RichTextInput = forwardRef<RichTextInputHandle, RichTextInputProps>
       if (nextExpanded !== isExpandedRef.current) {
         isExpandedRef.current = nextExpanded
         setIsExpanded(nextExpanded)
+        measureEditorHeightRef.current(ed)
       }
     }, 150)
     return markdown
-  }, [onChange, richTextEnabled])
+  }, [measureEditorHeight, onChange, richTextEnabled])
 
   const syncEditorDraftRef = useRef(syncEditorDraft)
   syncEditorDraftRef.current = syncEditorDraft
@@ -705,9 +724,12 @@ export const RichTextInput = forwardRef<RichTextInputHandle, RichTextInputProps>
         return handleImageMentionClick(event)
       },
       attributes: {
+        // 最小高度必须跟随 DEFAULT_COMPOSER_HEIGHT，否则空态会被裁剪 21px：
+        // 容器 80px 而编辑器 101px，会同时产生首字跳变与多余的内部滚动条。
+        style: `min-height: ${COMPOSER_EDITOR_MIN_HEIGHT}px`,
         class: cn(
           'prose dark:prose-invert max-w-none focus:outline-none',
-          'min-h-[101px] w-full text-[15px] leading-[1.6]',
+          'w-full text-[15px] leading-[1.6]',
           '[&>*:first-child]:mt-0 [&>*:last-child]:mb-0',
           '[&_pre]:rounded-md [&_pre]:p-3',
           '[&_code]:bg-muted [&_code]:rounded [&_code]:px-1 [&_code]:py-0.5 [&_code]:text-sm [&_code]:text-foreground',
@@ -928,7 +950,9 @@ export const RichTextInput = forwardRef<RichTextInputHandle, RichTextInputProps>
       },
     },
     onUpdate: ({ editor: ed }) => {
+      draftRevisionRef.current += 1
       onInputActivityRef.current?.(!ed.isEmpty)
+      measureEditorHeightRef.current(ed)
       scheduleDraftSync(ed)
     },
   }, [richTextEnabled])
@@ -1006,20 +1030,25 @@ export const RichTextInput = forwardRef<RichTextInputHandle, RichTextInputProps>
       lastEditorValueRef.current = ''
       isExpandedRef.current = false
       setIsExpanded(false)
+      setEditorHeight(DEFAULT_COMPOSER_HEIGHT)
       setIsManuallyCollapsed(false)
     } else if (htmlValue) {
       // 优先使用 HTML 草稿恢复（保留 mention 等富文本节点）。外部同步不应再次触发草稿写回。
       editor.commands.setContent(htmlValue, { emitUpdate: false })
       lastEditorValueRef.current = controllerValue
+      measureEditorHeightRef.current(editor)
     } else {
+      // 外部 Markdown 是纯文本；保留尖括号占位符，不把模型输出解析成 HTML。
       const html = controllerValue
+        .replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
         .split(/\n\n+/)
         .map(para => `<p>${para.replace(/\n/g, '<br>')}</p>`)
         .join('')
       editor.commands.setContent(html, { emitUpdate: false })
       lastEditorValueRef.current = controllerValue
+      measureEditorHeightRef.current(editor)
     }
-  }, [draftScopeKey, draftSyncVersion, editor, value])
+  }, [draftScopeKey, draftSyncVersion, editor, measureEditorHeight, value])
 
   // 同步 disabled 状态
   useEffect(() => {
@@ -1067,6 +1096,7 @@ export const RichTextInput = forwardRef<RichTextInputHandle, RichTextInputProps>
     getMarkdown(): string {
       return flushPendingDraftSync(editor ?? undefined)
     },
+    getDraftRevision: () => draftRevisionRef.current,
     insertFileMentions(items: FilePanelDragItem[]): void {
       if (!editor || items.length === 0) return
       let chain = editor.chain().focus()
@@ -1257,10 +1287,14 @@ export const RichTextInput = forwardRef<RichTextInputHandle, RichTextInputProps>
     <div
       onKeyDownCapture={(event) => forwardSessionQuickSwitchKeyEvent(event, 'keydown')}
       onKeyUpCapture={(event) => forwardSessionQuickSwitchKeyEvent(event, 'keyup')}
+      style={{
+        height: isManuallyCollapsed ? DEFAULT_COMPOSER_HEIGHT : editorHeight,
+        maxHeight: isManuallyCollapsed ? DEFAULT_COMPOSER_HEIGHT : isExpanded ? EXPANDED_COMPOSER_MAX_HEIGHT : DEFAULT_COMPOSER_MAX_HEIGHT,
+      }}
       className={cn(
-        'rich-text-input relative w-full overflow-y-auto overscroll-contain scrollbar-thin transition-[max-height] duration-200 ease-in-out',
+        'rich-text-input relative w-full overflow-y-auto overscroll-contain scrollbar-thin transition-[height,max-height] duration-200 ease-in-out',
         isManuallyCollapsed
-          ? 'max-h-[101px]'
+          ? 'max-h-[80px]'
           : isExpanded ? 'max-h-[500px]' : 'max-h-[200px]',
         disabled && 'opacity-50 cursor-not-allowed',
         className

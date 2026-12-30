@@ -21,10 +21,8 @@ import { runAgentHeadless, agentEventBus, stopAgent, isAgentSessionActive } from
 import { getSettings } from './settings-service'
 import { buildAttachedFilesBlock, buildSessionFileTree, buildFileTree } from './bridge-attachment-utils'
 import {
-  listSwitchableChannels,
   getEnabledModels,
-  resolveChannelByIndex,
-  resolveModelByIndex,
+  resolveBridgeModelCommand,
   describeBindingModel,
 } from './bridge-model-utils'
 import type { BridgeChatBindingStore } from './bridge-binding-store'
@@ -638,67 +636,34 @@ export class BridgeCommandHandler {
    * - /model <渠道> <模型> 切换到该渠道的该模型
    */
   private async handleModelCommand(chatId: string, arg: string, contextData?: unknown): Promise<void> {
-    const channels = listSwitchableChannels()
-    if (channels.length === 0) {
-      await this.send(
-        chatId,
-        '暂无可用渠道。请先在 Proma 设置中配置并启用渠道（需填入 API Key 且至少启用一个模型）。',
-        contextData,
-      )
+    const decision = resolveBridgeModelCommand(arg)
+    if (decision.kind === 'error') {
+      await this.send(chatId, decision.message, contextData)
       return
     }
-
-    const parts = arg.split(/\s+/).filter(Boolean)
-
-    // /model — 列出渠道
-    if (parts.length === 0) {
+    if (decision.kind === 'channels') {
       const binding = this.chatBindings.get(chatId)
       const lines = ['📡 可用渠道:']
-      channels.forEach((c, i) => {
+      decision.channels.forEach((c, i) => {
         const marker = binding?.channelId === c.id ? ' ← 当前' : ''
         lines.push(`  ${i + 1}. ${c.name}（${getEnabledModels(c).length} 个模型）${marker}`)
       })
-      lines.push('')
-      lines.push('使用 /model <渠道序号> 查看模型')
+      lines.push('', '使用 /model <渠道序号> 查看模型')
       await this.send(chatId, lines.join('\n'), contextData)
       return
     }
-
-    // 解析渠道
-    const channelIdx = Number(parts[0])
-    const channel = resolveChannelByIndex(channelIdx)
-    if (!channel) {
-      await this.send(chatId, `未找到渠道 "${parts[0]}"。使用 /model 查看可用渠道。`, contextData)
-      return
-    }
-
-    const models = getEnabledModels(channel)
-
-    // /model <渠道> — 列出该渠道模型
-    if (parts.length === 1) {
+    if (decision.kind === 'models') {
       const binding = this.chatBindings.get(chatId)
-      const lines = [`🤖 ${channel.name} 的可用模型:`]
-      models.forEach((m, i) => {
-        const isCurrent = binding?.channelId === channel.id && binding?.modelId === m.id
+      const lines = [`🤖 ${decision.channel.name} 的可用模型:`]
+      decision.models.forEach((m, i) => {
+        const isCurrent = binding?.channelId === decision.channel.id && binding?.modelId === m.id
         lines.push(`  ${i + 1}. ${m.name}${isCurrent ? ' ← 当前' : ''}`)
       })
-      lines.push('')
-      lines.push(`使用 /model ${channelIdx} <模型序号> 切换`)
+      lines.push('', `使用 /model ${decision.channelIndex} <模型序号> 切换`)
       await this.send(chatId, lines.join('\n'), contextData)
       return
     }
-
-    // /model <渠道> <模型> — 切换
-    const modelIdx = Number(parts[1])
-    const model = resolveModelByIndex(channel, modelIdx)
-    if (!model) {
-      await this.send(
-        chatId,
-        `未找到模型 "${parts[1]}"。使用 /model ${channelIdx} 查看该渠道的模型。`,
-        contextData,
-      )
-      return
-    }
+    const { channel, model } = decision
 
     // 切换需要一个 binding 承载；没有则自动创建
     let binding = this.chatBindings.get(chatId)

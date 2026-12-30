@@ -66,10 +66,8 @@ import {
   splitLongContent,
 } from './feishu-message'
 import {
-  listSwitchableChannels,
   getEnabledModels,
-  resolveChannelByIndex,
-  resolveModelByIndex,
+  resolveBridgeModelCommand,
   describeBindingModel,
 } from './bridge-model-utils'
 import type { ToolSummary, FormattedAgentResult, WorkspaceListItem } from './feishu-message'
@@ -1504,62 +1502,27 @@ class FeishuBridge {
    */
   private async handleModelCommand(msgCtx: FeishuMessageContext, arg: string): Promise<void> {
     const { chatId } = msgCtx
-    const channels = listSwitchableChannels()
-    if (channels.length === 0) {
-      await this.sendMessage(
-        chatId,
-        '暂无可用渠道。请先在 Proma 设置中配置并启用渠道（需填入 API Key 且至少启用一个模型）。',
-      )
+    const decision = resolveBridgeModelCommand(arg)
+    if (decision.kind === 'error') {
+      await this.sendMessage(chatId, decision.message)
       return
     }
-
-    const parts = arg.split(/\s+/).filter(Boolean)
     const binding = this.chatBindings.get(chatId)
-
-    // /model — 列出渠道
-    if (parts.length === 0) {
-      const items = channels.map((c, i) => ({
-        index: i + 1,
-        name: c.name,
-        modelCount: getEnabledModels(c).length,
-        isCurrent: binding?.channelId === c.id,
+    if (decision.kind === 'channels') {
+      const items = decision.channels.map((c, i) => ({
+        index: i + 1, name: c.name, modelCount: getEnabledModels(c).length, isCurrent: binding?.channelId === c.id,
       }))
       await this.sendCardMessage(chatId, buildChannelListCard(items))
       return
     }
-
-    // 解析渠道
-    const channelIdx = Number(parts[0])
-    const channel = resolveChannelByIndex(channelIdx)
-    if (!channel) {
-      await this.sendMessage(chatId, `未找到渠道 "${parts[0]}"。使用 /model 查看可用渠道。`)
-      return
-    }
-
-    const models = getEnabledModels(channel)
-
-    // /model <渠道> — 列出该渠道模型
-    if (parts.length === 1) {
-      const items = models.map((m, i) => ({
-        index: i + 1,
-        name: m.name,
-        isCurrent: binding?.channelId === channel.id && binding?.modelId === m.id,
+    if (decision.kind === 'models') {
+      const items = decision.models.map((m, i) => ({
+        index: i + 1, name: m.name, isCurrent: binding?.channelId === decision.channel.id && binding?.modelId === m.id,
       }))
-      await this.sendCardMessage(chatId, buildModelListCard(channel.name, channelIdx, items))
+      await this.sendCardMessage(chatId, buildModelListCard(decision.channel.name, decision.channelIndex, items))
       return
     }
-
-    // /model <渠道> <模型> — 切换
-    const modelIdx = Number(parts[1])
-    const model = resolveModelByIndex(channel, modelIdx)
-    if (!model) {
-      await this.sendMessage(
-        chatId,
-        `未找到模型 "${parts[1]}"。使用 /model ${channelIdx} 查看该渠道的模型。`,
-      )
-      return
-    }
-
+    const { channel, model } = decision
     // 切换需要一个 binding 承载；没有则自动创建
     let targetBinding = binding
     if (!targetBinding) {

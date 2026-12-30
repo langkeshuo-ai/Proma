@@ -19,6 +19,7 @@ import type { TSchema } from 'typebox'
 import { Type } from 'typebox'
 import { createManagedProxyFetch, type ManagedProxyFetch } from '../proxy-fetch'
 import { sanitizeToolResultImageContent } from '../image-content-validation'
+import { classifyMcpFailure } from '@proma/shared'
 
 const DEFAULT_MCP_REQUEST_TIMEOUT_MS = 60_000
 const DEFAULT_MCP_STARTUP_TIMEOUT_MS = 30_000
@@ -538,8 +539,20 @@ function createPiMcpToolDefinition(binding: McpToolBinding): ToolDefinition {
     parameters: toTypeBoxSchema(binding.tool.inputSchema),
     async execute(_toolCallId, params, signal) {
       const args = isObjectSchema(params) ? params as Record<string, unknown> : {}
-      const result = await binding.manager.callTool(binding.serverName, binding.managerConfig, binding.originalToolName, args, signal)
-      return convertMcpResult(result)
+      try {
+        const result = await binding.manager.callTool(binding.serverName, binding.managerConfig, binding.originalToolName, args, signal)
+        return convertMcpResult(result)
+      } catch (error) {
+        const diagnostic = classifyMcpFailure({
+          stage: 'tool_execution',
+          message: error instanceof Error ? error.message : undefined,
+        })
+        console.warn(`[Pi MCP] 工具 ${binding.serverName}/${binding.originalToolName} 执行失败: ${diagnostic.status}`)
+        return {
+          content: [{ type: 'text', text: `MCP 工具执行失败：${diagnostic.message}\n下一步：${diagnostic.action}` }],
+          details: { diagnostic },
+        } as AgentToolResult<unknown>
+      }
     },
   } as ToolDefinition
 }
@@ -572,9 +585,15 @@ export async function buildPiMcpTools(mcpServers: PiMcpServers, proxyUrl?: strin
   const results = await Promise.allSettled(
     entries.map(async ([serverName, rawConfig]) => {
       const config = rawConfig as PiMcpServerConfig
-      const mcpTools = config.required === false
-        ? await listOptionalMcpTools(manager, serverName, config)
-        : await listRequiredMcpTools(manager, serverName, config)
+      let mcpTools: McpToolInfo[] | undefined
+      try {
+        mcpTools = config.required === false
+          ? await listOptionalMcpTools(manager, serverName, config)
+          : await listRequiredMcpTools(manager, serverName, config)
+      } catch (error) {
+        const message = error instanceof Error ? error.message : undefined
+        throw new Error(`MCP server ${serverName} tool discovery failed: ${message ?? 'unknown error'}`)
+      }
       if (!mcpTools) {
         console.info(`[Pi MCP] 可选 MCP 服务器 ${serverName} 尚在后台启动，本回合跳过`)
         return { serverName, config, mcpTools: [] }
@@ -585,7 +604,14 @@ export async function buildPiMcpTools(mcpServers: PiMcpServers, proxyUrl?: strin
 
   for (const result of results) {
     if (result.status === 'rejected') {
-      console.warn('[Pi MCP] 连接或列出 MCP 服务器工具失败，已跳过:', result.reason)
+      const diagnostic = classifyMcpFailure({
+        stage: 'tool_discovery',
+        message: result.reason instanceof Error ? result.reason.message : undefined,
+      })
+      const serverName = result.reason instanceof Error
+        ? result.reason.message.match(/^MCP server ([^ ]+)/i)?.[1]
+        : undefined
+      console.warn(`[Pi MCP]${serverName ? ` ${serverName}` : ''} ${diagnostic.message}，已跳过（${diagnostic.status}）`)
       continue
     }
     const { serverName, config, mcpTools } = result.value

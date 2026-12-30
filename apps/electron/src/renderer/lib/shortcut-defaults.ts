@@ -62,8 +62,8 @@ export const DEFAULT_SHORTCUTS: ShortcutDefinition[] = [
   },
   {
     id: 'new-session',
-    name: '新建对话',
-    description: '根据当前模式创建 Chat 对话或 Agent 会话',
+    name: '新建任务',
+    description: '新建 Agent 任务',
     defaultMac: 'Cmd+N',
     defaultWin: 'Ctrl+N',
     category: 'app',
@@ -106,8 +106,8 @@ export const DEFAULT_SHORTCUTS: ShortcutDefinition[] = [
   },
   {
     id: 'toggle-mode',
-    name: '切换模式',
-    description: '在 Chat 和 Agent 模式之间切换',
+    name: '切换旁聊模式',
+    description: '在聚焦的旁聊中切换 Chat 问答和 Agent',
     defaultMac: 'Cmd+Shift+M',
     defaultWin: 'Ctrl+Shift+M',
     category: 'app',

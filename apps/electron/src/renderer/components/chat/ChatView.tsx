@@ -14,12 +14,17 @@
  */
 
 import * as React from 'react'
+import { sideChatAttachmentMapAtom } from '@/atoms/side-chat-atoms'
+import { EmbeddedConversationMode } from '@/contexts/conversation-mode'
 import { useAtomValue, useSetAtom, useStore } from 'jotai'
 import { AlertCircle, X } from 'lucide-react'
+import { toast } from 'sonner'
 import { ChatHeader } from './ChatHeader'
 import { ChatMessages } from './ChatMessages'
 import { ChatInput } from './ChatInput'
+import { buildChatEnhancementContext } from '@/lib/prompt-enhancement-context'
 import { AgentRecommendBanner } from './AgentRecommendBanner'
+import { CreateSubSessionDialog } from '@/components/agent/CreateSubSessionDialog'
 import { PromptEditorSidebar } from './PromptEditorSidebar'
 import type { InlineEditSubmitPayload } from './ChatMessageItem'
 import {
@@ -46,6 +51,7 @@ import {
   useConversationPromptId,
 } from '@/hooks/useConversationSettings'
 import { registerPendingTitle } from '@/hooks/useGlobalChatListeners'
+import { useOpenSession } from '@/hooks/useOpenSession'
 import { draftSessionIdsAtom } from '@/atoms/draft-session-atoms'
 import { cn } from '@/lib/utils'
 import { buildQuotedSelectionBlock } from '@/lib/quoted-selection'
@@ -60,9 +66,11 @@ import type {
   FileAttachment,
   AttachmentSaveInput,
 } from '@proma/shared'
+import { getGeminiModelCapability } from '@proma/shared'
 
 interface ChatViewProps {
   conversationId: string
+  embedded?: boolean
 }
 
 function cleanupPendingAttachments(attachments: PendingAttachment[]): void {
@@ -74,19 +82,23 @@ function cleanupPendingAttachments(attachments: PendingAttachment[]): void {
   }
 }
 
-export function ChatView({ conversationId }: ChatViewProps): React.ReactElement {
+export function ChatView({ conversationId, embedded = false }: ChatViewProps): React.ReactElement {
+  const view = <ChatViewInner conversationId={conversationId} embedded={embedded} />
   return (
     <ConversationProvider conversationId={conversationId}>
-      <ChatViewInner conversationId={conversationId} />
+      <>{embedded ? <EmbeddedConversationMode mode="chat">{view}</EmbeddedConversationMode> : view}</>
     </ConversationProvider>
   )
 }
 
-function ChatViewInner({ conversationId }: ChatViewProps): React.ReactElement {
+function ChatViewInner({ conversationId, embedded = false }: ChatViewProps): React.ReactElement {
+  const store = useStore()
   // ===== 本地状态（每个实例独立） =====
   const [messages, setMessages] = React.useState<ChatMessage[]>([])
   const [contextDividers, setContextDividers] = React.useState<string[]>([])
-  const [pendingAttachments, setPendingAttachments] = React.useState<PendingAttachment[]>([])
+  const [pendingAttachments, setPendingAttachments] = React.useState<PendingAttachment[]>(
+    () => embedded ? store.get(sideChatAttachmentMapAtom).get(conversationId) ?? [] : [],
+  )
   const pendingAttachmentsRef = React.useRef<PendingAttachment[]>([])
   const [hasMoreMessages, setHasMoreMessages] = React.useState(false)
   const [messagesLoaded, setMessagesLoaded] = React.useState(false)
@@ -95,7 +107,6 @@ function ChatViewInner({ conversationId }: ChatViewProps): React.ReactElement {
   const activeConversationIdRef = React.useRef(conversationId)
   activeConversationIdRef.current = conversationId
   const searchWindowRequestRef = React.useRef(0)
-  const store = useStore()
   const stopShortcutTarget = React.useMemo(() => ({ kind: 'chat' as const, sessionId: conversationId }), [conversationId])
   const markStopShortcutTarget = React.useCallback(() => {
     rememberStopGenerationTarget(stopShortcutTarget)
@@ -111,6 +122,15 @@ function ChatViewInner({ conversationId }: ChatViewProps): React.ReactElement {
   const [thinkingEnabled] = useConversationThinkingEnabled()
   const [thinkingLevel] = useConversationThinkingLevel()
   const [conversationPromptId] = useConversationPromptId()
+  const chatThinkingCapability = React.useMemo(
+    () => getGeminiModelCapability(selectedModel?.modelId),
+    [selectedModel?.modelId],
+  )
+  const effectiveChatThinkingLevel = chatThinkingCapability && thinkingEnabled
+    ? chatThinkingCapability.thinkingLevels.includes(thinkingLevel)
+      ? thinkingLevel
+      : chatThinkingCapability.defaultThinkingLevel
+    : undefined
 
   // ===== 全局 atoms（Map 结构，按 conversationId 读取） =====
   const conversations = useAtomValue(conversationsAtom)
@@ -139,10 +159,20 @@ function ChatViewInner({ conversationId }: ChatViewProps): React.ReactElement {
 
   React.useEffect(() => {
     return () => {
-      cleanupPendingAttachments(pendingAttachmentsRef.current)
+      if (embedded) {
+        store.set(sideChatAttachmentMapAtom, (previous) => {
+          const next = new Map(previous)
+          const attachments = pendingAttachmentsRef.current
+          if (attachments.length) next.set(conversationId, attachments)
+          else next.delete(conversationId)
+          return next
+        })
+      } else {
+        cleanupPendingAttachments(pendingAttachmentsRef.current)
+      }
       pendingAttachmentsRef.current = []
     }
-  }, [])
+  }, [conversationId, embedded, store])
 
   // 检测到当前对话的待发送消息时，捕获到本地状态
   React.useEffect(() => {
@@ -155,6 +185,24 @@ function ChatViewInner({ conversationId }: ChatViewProps): React.ReactElement {
   // ===== 从 Map 派生当前对话状态 =====
   const conversation = conversations.find((c) => c.id === conversationId) ?? null
   const streamState = streamingStates.get(conversationId)
+
+  // 手动创建协作子会话：右键 assistant 气泡 → 预填对话框（复用 agent 视图组件，parentSessionId 即当前 Chat 会话）
+  const openSession = useOpenSession()
+  const [subSessionDialogOpen, setSubSessionDialogOpen] = React.useState(false)
+  const [subSessionDefaultTask, setSubSessionDefaultTask] = React.useState('')
+
+  const handleOpenCreateSubSession = React.useCallback((task: string): void => {
+    setSubSessionDefaultTask(task)
+    setSubSessionDialogOpen(true)
+  }, [])
+
+  /** 创建成功：提示并打开子会话 Tab 直接查看（标题未生成前用兜底文案，落盘后会被标题事件覆盖） */
+  const handleSubSessionCreated = React.useCallback((childSessionId: string): void => {
+    toast.success('子代理已创建', {
+      description: '子代理已依附当前会话，已为你打开独立 Tab。',
+    })
+    openSession('agent', childSessionId, '子代理')
+  }, [openSession])
   const isStreaming = streamState?.streaming ?? false
   const streamingContent = streamState?.content ?? ''
   const streamingReasoning = streamState?.reasoning ?? ''
@@ -166,15 +214,16 @@ function ChatViewInner({ conversationId }: ChatViewProps): React.ReactElement {
   // ===== 对话切换时重置状态 =====
   React.useEffect(() => {
     setInlineEditingMessageId(null)
-    setPendingRecommendation(null)
+    if (!embedded) setPendingRecommendation(null)
 
-    // 清空附件列表和缓存
+    // 侧边标签重新挂载时复用未发送附件；主 Chat 保持原有清理语义。
+    if (embedded) return
     setPendingAttachments((prev) => {
       cleanupPendingAttachments(prev)
       pendingAttachmentsRef.current = []
       return []
     })
-  }, [conversationId, setPendingRecommendation])
+  }, [conversationId, embedded, setPendingRecommendation])
 
   // ===== 加载消息 + 上下文分隔线 =====
   React.useEffect(() => {
@@ -265,13 +314,20 @@ function ChatViewInner({ conversationId }: ChatViewProps): React.ReactElement {
     const isFirstMessage = messageCountBeforeSend === 0
     console.log('[ChatView] 发送消息 - isFirstMessage:', isFirstMessage, 'messageCountBeforeSend:', messageCountBeforeSend, 'conversationId:', conversationId)
     if (isFirstMessage && content) {
-      console.log('[ChatView] 设置待生成标题:', { conversationId, userMessage: content.slice(0, 50) })
+      console.log('[ChatView] 设置待生成标题:', { conversationId })
       registerPendingTitle(conversationId, {
         userMessage: content,
         channelId: selectedModel.channelId,
         modelId: selectedModel.modelId,
       })
-      // 取消 draft 标记，让会话出现在侧边栏
+      // 普通草稿首条消息发送后自动保存；侧边聊天必须由右上角按钮显式保存。
+      if (!conversation?.isSideChat && conversation?.isDraft) {
+        void window.electronAPI.saveConversation(conversationId).then((updated) => {
+          setConversations((prev) => prev.some((item) => item.id === updated.id)
+            ? prev.map((item) => item.id === updated.id ? updated : item)
+            : [updated, ...prev])
+        }).catch(console.error)
+      }
       setDraftSessionIds((prev: Set<string>) => {
         if (!prev.has(conversationId)) return prev
         const next = new Set(prev)
@@ -353,8 +409,8 @@ function ChatViewInner({ conversationId }: ChatViewProps): React.ReactElement {
       contextLength,
       contextDividers: options?.contextDividersOverride ?? contextDividers,
       attachments: savedAttachments.length > 0 ? savedAttachments : undefined,
-      thinkingEnabled: thinkingEnabled || undefined,
-      thinkingLevel: thinkingEnabled ? thinkingLevel : undefined,
+      thinkingEnabled: effectiveChatThinkingLevel !== undefined || undefined,
+      thinkingLevel: effectiveChatThinkingLevel,
       systemMessage: resolveSystemMessage(conversationPromptId, promptConfig, userProfile.userName),
       enabledToolIds: activeToolIds.length > 0 ? activeToolIds : undefined,
     }
@@ -408,8 +464,7 @@ function ChatViewInner({ conversationId }: ChatViewProps): React.ReactElement {
     pendingAttachments,
     contextLength,
     contextDividers,
-    thinkingEnabled,
-    thinkingLevel,
+    effectiveChatThinkingLevel,
     conversationPromptId,
     promptConfig,
     userProfile.userName,
@@ -677,8 +732,8 @@ function ChatViewInner({ conversationId }: ChatViewProps): React.ReactElement {
       {/* 主内容区域 */}
       <div className="flex flex-col h-full flex-1 min-w-0">
         {/* Header 在 max-w 外，按钮可到达最右侧 */}
-        <ChatHeader conversation={conversation} />
-        <div className="flex flex-col flex-1 w-full max-w-[min(72rem,100%)] mx-auto overflow-hidden min-h-0">
+        {!embedded && <ChatHeader conversation={conversation} />}
+        <div className={cn("flex flex-col flex-1 w-full overflow-hidden min-h-0", !embedded && "max-w-[min(72rem,100%)] mx-auto")}>
           {/* 中间：消息区域 */}
           <ChatMessages
             conversationId={conversationId}
@@ -702,6 +757,7 @@ function ChatViewInner({ conversationId }: ChatViewProps): React.ReactElement {
             onLoadMore={handleLoadMore}
             onLoadMessagesAround={handleLoadMessagesAround}
             onImageEditComplete={handleImageEditComplete}
+            onCreateSubSession={embedded ? undefined : handleOpenCreateSubSession}
           />
 
           {/* 错误提示 */}
@@ -726,12 +782,15 @@ function ChatViewInner({ conversationId }: ChatViewProps): React.ReactElement {
           )}
 
           {/* Agent 模式推荐横幅 */}
-          <AgentRecommendBanner />
+          <AgentRecommendBanner conversationId={conversationId} />
 
           {/* 底部：输入框 */}
           <ChatInput
             conversationId={conversationId}
             streaming={isStreaming}
+            getPromptEnhancementContext={() => messagesLoaded
+              ? buildChatEnhancementContext(messages, contextDividers.at(-1), contextLength)
+              : ''}
             pendingAttachments={pendingAttachments}
             onSetPendingAttachments={setPendingAttachments}
             onSend={handleSend}
@@ -742,7 +801,7 @@ function ChatViewInner({ conversationId }: ChatViewProps): React.ReactElement {
       </div>
 
       {/* 提示词编辑侧栏 */}
-      <div className={cn(
+      {!embedded && <div className={cn(
         'relative flex-shrink-0 transition-[width] duration-300 ease-in-out overflow-hidden titlebar-drag-region',
         promptSidebarOpen ? 'w-[300px] border-l' : 'w-10'
       )}>
@@ -750,9 +809,18 @@ function ChatViewInner({ conversationId }: ChatViewProps): React.ReactElement {
           'w-[300px] h-full transition-opacity duration-200 titlebar-no-drag',
           promptSidebarOpen ? 'opacity-100' : 'opacity-0 pointer-events-none'
         )}>
-          <PromptEditorSidebar />
+          <PromptEditorSidebar conversationId={conversationId} />
         </div>
-      </div>
+      </div>}
+
+      {/* 手动创建协作子会话对话框（parentSessionId = 当前 Chat 会话 ID） */}
+      <CreateSubSessionDialog
+        open={subSessionDialogOpen}
+        onOpenChange={setSubSessionDialogOpen}
+        parentSessionId={conversationId}
+        defaultTask={subSessionDefaultTask}
+        onCreated={handleSubSessionCreated}
+      />
     </div>
   )
 }
